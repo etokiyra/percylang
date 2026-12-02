@@ -80,6 +80,24 @@ disabling the directory. A cache hit can never be stale: any change to the
 sources a build depends on produces a different key, and every cache key's
 verification happens when its bytes are first built.
 
+The native build path separately caches the compiled C runtime under
+`$HOME/.cache/percy-runtime`, keyed by the runtime bytes, the resolved C
+compiler (path, size, and modification time), and the compile flags. It never
+caches generated code, so a codegen or program change cannot produce a stale
+object. `PURR_RUNTIME_CACHE=off` disables the cache and compiles
+`percy_runtime.c` inline with the generated program, exactly as before; setting
+it to a directory relocates the cache.
+
+Tests that only compare in-memory results — the lexer, parser, checker,
+semantic, expression, call, declaration, function, literal, unit, native,
+manifest, and embedded-runtime corpora — call `t.Parallel()`. Tests that change
+the working directory or environment, inspect the process table, or assert
+timing stay serial by design; keep new tests in the appropriate group. The
+parallel group runs after the serial tests, so a serial test's `t.Setenv` or
+`os.Chdir` cannot leak into a parallel one. On the reference machine the full
+suite dropped from about 8m23s to about 4m15s with these caches and the
+parallel corpora; the first run after a source change is the slowest.
+
 The `.pcy` files under `tests/` are end-to-end tests: the lexer tokenizes them,
 the parser builds a syntax tree, the checker validates them, the code generator
 emits C, and the native executable's output is compared byte-for-byte with the

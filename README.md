@@ -227,6 +227,23 @@ The suite builds the Percy-written compiler from source and drives it against th
 Go reference. It expects `cc`, `gcc`, or `clang` and `libgc` for the reference
 pipeline, and it verifies the native pipeline with no C compiler at all.
 
+The full suite is `go test ./... -count=1 -timeout 60m`. It is roughly twice as
+fast as it used to be (~8m23s to ~4m15s on the reference machine):
+
+- The compiled C runtime is cached under `$HOME/.cache/percy-runtime`, keyed by
+  the runtime bytes, the resolved compiler, and the compile flags. Set
+  `PURR_RUNTIME_CACHE=off` to disable it, or set it to a directory to relocate
+  it.
+- The pure lexer, parser, checker, semantic, codegen, native, manifest, and
+  embedded-runtime corpora call `t.Parallel()`. Use `-parallel N` to cap
+  concurrency.
+- The harness caches the stage-1 driver and stage probes under
+  `$HOME/.cache/percy-verify/builds`; `PERCY_TEST_CACHE=off` disables that cache.
+
+None of these caches store generated code, so a code change cannot produce a
+stale result. The first run after a source change is the slowest; later runs
+reuse the caches.
+
 To regenerate the embedded runtime after changing `runtime/csrc/`:
 
 ```sh
