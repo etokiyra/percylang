@@ -477,6 +477,7 @@ fn main() {
 // expressions are calls, and compares the reference's failure for the programs it
 // rejects.
 func TestPercyCallsMatchReference(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyUnit(t)
@@ -737,6 +738,7 @@ fn main() {
 // this compares two generated programs rather than one text compiled twice. The
 // generated entry point is the one the backend emits; nothing is injected.
 func TestPercyCallsExecute(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyUnit(t)
@@ -826,6 +828,7 @@ func TestPercyCallsExecute(t *testing.T) {
 // requires the comparison to notice, so a comparison that accepted everything could
 // not pass.
 func TestPercyCallsComparisonIsSensitive(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyUnit(t)
@@ -894,6 +897,7 @@ fn main() {
 // TestPercyCallsAreDeterministic checks that generation depends only on its input:
 // the same program must produce the same bytes after a different program.
 func TestPercyCallsAreDeterministic(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyUnit(t)

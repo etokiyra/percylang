@@ -364,6 +364,7 @@ var manifestPinnedCases = []manifestCase{
 }
 
 func TestManifestPinned(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	stage1 := buildStage1(t)
 	goProbe := buildManifestProbeWithGo(t)
@@ -399,6 +400,7 @@ func TestManifestPinned(t *testing.T) {
 }
 
 func TestManifestUsage(t *testing.T) {
+	t.Parallel()
 	probe := buildManifestProbeWithGo(t)
 	result := runExternal(t, probe, nil, t.TempDir(), nil)
 	if result.status != 2 || result.stderr != "usage: manifest_probe <purr.toml>\n" || result.stdout != "" {
@@ -411,6 +413,7 @@ func TestManifestUsage(t *testing.T) {
 }
 
 func TestManifestRandomizedBothPipelines(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	stage1 := buildStage1(t)
 	goProbe := buildManifestProbeWithGo(t)
@@ -518,6 +521,7 @@ func TestManifestPerformance(t *testing.T) {
 }
 
 func TestManifestSanitizer(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	probeSource, err := os.ReadFile(repoPath(t, "..", "..", "purr", "manifest_probe.pcy"))
 	if err != nil {

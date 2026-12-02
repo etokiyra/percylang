@@ -212,6 +212,7 @@ fn main() {
 // TestPercyLiteralsMatchReference compares the probe's pooled declarations, and
 // the expressions that produced them, with the reference generator's.
 func TestPercyLiteralsMatchReference(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyExpressions(t)
@@ -250,6 +251,7 @@ func TestPercyLiteralsMatchReference(t *testing.T) {
 // that every use refers to that one entry, which a comparison alone would not make
 // obvious.
 func TestPercyLiteralsDeduplicate(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyExpressions(t)
@@ -304,6 +306,7 @@ func TestPercyLiteralsDeduplicate(t *testing.T) {
 // rendered in field declaration order, so a literal written last can be pooled
 // first.
 func TestPercyLiteralsOrderFollowsFieldDeclaration(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyExpressions(t)
@@ -345,6 +348,7 @@ fn main() {
 // succeeds and produces the reference's pool, one entry fewer reports the literal
 // that did not fit, and a larger capacity changes nothing.
 func TestPercyLiteralsCapacity(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyExpressions(t)
@@ -469,6 +473,7 @@ func equalLines(left, right []string) bool {
 // reported as a lexical error and produces no pool. The reference's lexer rejects
 // the same escape, so this is a property of the language rather than of the pool.
 func TestPercyLiteralsRejectInvalidEscape(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyExpressions(t)
@@ -495,6 +500,7 @@ func TestPercyLiteralsRejectInvalidEscape(t *testing.T) {
 // TestPercyLiteralsEmptyPool checks that a program with no string literals
 // produces no pool, which is what the reference does.
 func TestPercyLiteralsEmptyPool(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyExpressions(t)
@@ -526,6 +532,7 @@ func TestPercyLiteralsEmptyPool(t *testing.T) {
 // fixed-size buffer would show: every byte is pooled, and the byte length is the
 // decoded length rather than the source length.
 func TestPercyLiteralsLongLiteralIsNotTruncated(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyExpressions(t)

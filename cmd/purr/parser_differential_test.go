@@ -806,6 +806,7 @@ func compareNonASCII(t *testing.T, testCase parserCase, want, got string) {
 // implementation's rendering of the same inputs, which the differential test
 // above also checks.
 func TestPercyParserOutputFormat(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyParser(t)
@@ -914,6 +915,7 @@ func TestPercyParserScaling(t *testing.T) {
 // TestPercyParserMatchesReference runs the whole corpus through both
 // implementations and compares their canonical renderings.
 func TestPercyParserMatchesReference(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyParser(t)

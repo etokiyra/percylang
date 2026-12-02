@@ -234,12 +234,8 @@ func buildExecutable(sourcePath, outputPath string, diagnostics io.Writer) error
 	defer os.RemoveAll(buildDirectory)
 
 	generatedPath := filepath.Join(buildDirectory, "program.c")
-	runtimeCPath := filepath.Join(buildDirectory, runtime.SourceFileName)
 	runtimeHPath := filepath.Join(buildDirectory, runtime.HeaderFileName)
 	if err := os.WriteFile(generatedPath, []byte(cSource), 0o644); err != nil {
-		return err
-	}
-	if err := os.WriteFile(runtimeCPath, []byte(runtime.Source()), 0o644); err != nil {
 		return err
 	}
 	if err := os.WriteFile(runtimeHPath, []byte(runtime.HeaderSource()), 0o644); err != nil {
@@ -252,11 +248,17 @@ func buildExecutable(sourcePath, outputPath string, diagnostics io.Writer) error
 	}
 
 	compileFlags, linkFlags := gcBuildFlags()
+	runtimeObj, cleanupRuntime, err := runtimeObjectFor(compiler, compileFlags, buildDirectory)
+	if err != nil {
+		return err
+	}
+	defer cleanupRuntime()
+
 	arguments := make([]string, 0, 12+len(compileFlags)+len(linkFlags))
 	arguments = append(arguments, compiler[1:]...)
 	arguments = append(arguments, "-std=c11", "-Wall", "-Wextra")
 	arguments = append(arguments, compileFlags...)
-	arguments = append(arguments, "-o", absoluteOutput, generatedPath, runtimeCPath)
+	arguments = append(arguments, "-o", absoluteOutput, generatedPath, runtimeObj.path)
 	arguments = append(arguments, linkFlags...)
 
 	// Arguments are passed as an array; no shell is involved, so paths with
@@ -269,7 +271,7 @@ func buildExecutable(sourcePath, outputPath string, diagnostics io.Writer) error
 	if err := command.Run(); err != nil {
 		return &compileError{
 			message: fmt.Sprintf("C compilation failed: %v", err),
-			output:  compilerOutput.String(),
+			output:  combineDiagnostics(runtimeObj.warnings, compilerOutput.String()),
 		}
 	}
 
@@ -282,7 +284,7 @@ func buildExecutable(sourcePath, outputPath string, diagnostics io.Writer) error
 	}
 
 	// Surface any compiler warnings so they are visible on success.
-	if output := strings.TrimSpace(compilerOutput.String()); output != "" {
+	if output := combineDiagnostics(runtimeObj.warnings, compilerOutput.String()); output != "" {
 		fmt.Fprintln(diagnostics, output)
 	}
 	return nil

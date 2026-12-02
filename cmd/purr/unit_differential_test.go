@@ -1145,6 +1145,7 @@ fn main() {
 // the reference generator's for each targeted program, and the error for each
 // program the reference rejects.
 func TestPercyUnitMatchesReference(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyUnit(t)
@@ -1242,6 +1243,7 @@ func prepareUnit(t *testing.T, description, root, imported string) ([]*parser.Mo
 // failure for the same reason; and every other program's unit must match the
 // reference byte for byte.
 func TestPercyUnitCorpus(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyUnit(t)
@@ -1354,6 +1356,7 @@ func entryPointError(modules []*parser.Module, checked *checker.Result) error {
 // requires the comparison to notice, so a comparison that accepted everything could
 // not pass.
 func TestPercyUnitComparisonIsSensitive(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyUnit(t)
@@ -1513,6 +1516,7 @@ fn main() {
 // the source implies. The assignment case also checks that a compound assignment to
 // an element whose index is a call evaluates that call once.
 func TestPercyUnitCompileAndRun(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyUnit(t)
@@ -1552,9 +1556,6 @@ func TestPercyUnitCompileAndRun(t *testing.T) {
 			directory := t.TempDir()
 			if err := os.WriteFile(filepath.Join(directory, "program.c"), []byte(text), 0o644); err != nil {
 				t.Fatalf("writing program.c: %v", err)
-			}
-			if err := os.WriteFile(filepath.Join(directory, runtime.SourceFileName), []byte(runtime.Source()), 0o644); err != nil {
-				t.Fatalf("writing the runtime: %v", err)
 			}
 			if err := os.WriteFile(filepath.Join(directory, runtime.HeaderFileName), []byte(runtime.HeaderSource()), 0o644); err != nil {
 				t.Fatalf("writing the runtime header: %v", err)
@@ -1606,6 +1607,7 @@ func prepareUnitExpectingSuccess(t *testing.T, description, root, imported strin
 // TestPercyUnitIsDeterministic checks that generation depends only on its input:
 // the same program must produce the same bytes after a different program.
 func TestPercyUnitIsDeterministic(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyUnit(t)
@@ -1740,17 +1742,19 @@ func buildAndRunProgramWithArgs(t *testing.T, compiler, compileFlags, linkFlags 
 	if err := os.WriteFile(filepath.Join(directory, "program.c"), []byte(text), 0o644); err != nil {
 		return programResult{}, fmt.Errorf("writing program.c: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(directory, runtime.SourceFileName), []byte(runtime.Source()), 0o644); err != nil {
-		return programResult{}, fmt.Errorf("writing the runtime: %v", err)
-	}
 	if err := os.WriteFile(filepath.Join(directory, runtime.HeaderFileName), []byte(runtime.HeaderSource()), 0o644); err != nil {
 		return programResult{}, fmt.Errorf("writing the runtime header: %v", err)
 	}
+	runtimeObj, cleanupRuntime, err := runtimeObjectFor(compiler, compileFlags, directory)
+	if err != nil {
+		return programResult{}, err
+	}
+	defer cleanupRuntime()
 
 	arguments := append([]string{}, compiler[1:]...)
 	arguments = append(arguments, "-std=c11", "-Wall", "-Wextra")
 	arguments = append(arguments, compileFlags...)
-	arguments = append(arguments, "-o", "program", "program.c", runtime.SourceFileName)
+	arguments = append(arguments, "-o", "program", "program.c", runtimeObj.path)
 	arguments = append(arguments, linkFlags...)
 	build := exec.Command(compiler[0], arguments...)
 	build.Dir = directory
@@ -1758,9 +1762,9 @@ func buildAndRunProgramWithArgs(t *testing.T, compiler, compileFlags, linkFlags 
 	build.Stdout = &diagnostics
 	build.Stderr = &diagnostics
 	if err := build.Run(); err != nil {
-		return programResult{}, fmt.Errorf("compiling unit %d with %s: %v\n%s", index, filepath.Base(compiler[0]), err, diagnostics.String())
+		return programResult{}, fmt.Errorf("compiling unit %d with %s: %v\n%s", index, filepath.Base(compiler[0]), err, combineDiagnostics(runtimeObj.warnings, diagnostics.String()))
 	}
-	if output := strings.TrimSpace(diagnostics.String()); output != "" {
+	if output := combineDiagnostics(runtimeObj.warnings, diagnostics.String()); output != "" {
 		return programResult{}, fmt.Errorf("compiling unit %d with %s produced diagnostics:\n%s", index, filepath.Base(compiler[0]), output)
 	}
 

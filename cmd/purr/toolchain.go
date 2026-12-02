@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 )
 
 // discoverCompiler returns the C compiler command to use, as a program followed
@@ -42,7 +43,25 @@ func discoverCompiler() ([]string, error) {
 // When pkg-config knows about bdw-gc, its flags are used so the header and
 // library are found wherever they are installed. Otherwise it falls back to
 // linking against -lgc with the system default include path.
+//
+// The probe runs once per process: the test harness builds hundreds of small
+// programs, and spawning pkg-config for each one is measurable. The returned
+// slices are copies, so callers may append to them without affecting later
+// calls.
 func gcBuildFlags() (compileFlags, linkFlags []string) {
+	gcBuildFlagsOnce.Do(func() {
+		gcCompileFlags, gcLinkFlags = discoverGCBuildFlags()
+	})
+	return append([]string{}, gcCompileFlags...), append([]string{}, gcLinkFlags...)
+}
+
+var (
+	gcBuildFlagsOnce sync.Once
+	gcCompileFlags   []string
+	gcLinkFlags      []string
+)
+
+func discoverGCBuildFlags() (compileFlags, linkFlags []string) {
 	if _, err := exec.LookPath("pkg-config"); err == nil {
 		if exec.Command("pkg-config", "--exists", "bdw-gc").Run() == nil {
 			if output, err := exec.Command("pkg-config", "--cflags", "bdw-gc").Output(); err == nil {

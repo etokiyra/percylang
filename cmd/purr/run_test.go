@@ -107,16 +107,18 @@ func buildPercyRunProgram(t *testing.T, compiler, compileFlags, linkFlags []stri
 	if err := os.WriteFile(filepath.Join(directory, "program.c"), []byte(text), 0o644); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(directory, runtime.SourceFileName), []byte(runtime.Source()), 0o644); err != nil {
-		return "", err
-	}
 	if err := os.WriteFile(filepath.Join(directory, runtime.HeaderFileName), []byte(runtime.HeaderSource()), 0o644); err != nil {
 		return "", err
 	}
+	runtimeObj, cleanupRuntime, err := runtimeObjectFor(compiler, compileFlags, directory)
+	if err != nil {
+		return "", err
+	}
+	defer cleanupRuntime()
 	arguments := append([]string{}, compiler[1:]...)
 	arguments = append(arguments, "-std=c11", "-Wall", "-Wextra")
 	arguments = append(arguments, compileFlags...)
-	arguments = append(arguments, "-o", "program", "program.c", runtime.SourceFileName)
+	arguments = append(arguments, "-o", "program", "program.c", runtimeObj.path)
 	arguments = append(arguments, linkFlags...)
 	command := exec.Command(compiler[0], arguments...)
 	command.Dir = directory
@@ -124,9 +126,9 @@ func buildPercyRunProgram(t *testing.T, compiler, compileFlags, linkFlags []stri
 	command.Stdout = &diagnostics
 	command.Stderr = &diagnostics
 	if err := command.Run(); err != nil {
-		return "", fmt.Errorf("building Percy-generated C: %v\n%s", err, diagnostics.String())
+		return "", fmt.Errorf("building Percy-generated C: %v\n%s", err, combineDiagnostics(runtimeObj.warnings, diagnostics.String()))
 	}
-	if output := strings.TrimSpace(diagnostics.String()); output != "" {
+	if output := combineDiagnostics(runtimeObj.warnings, diagnostics.String()); output != "" {
 		return "", fmt.Errorf("C compiler diagnostics: %s", output)
 	}
 	return filepath.Join(directory, "program"), nil

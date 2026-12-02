@@ -566,6 +566,7 @@ func errorLineFields(line string) []string {
 // TestPercySemanticsMatchesReference compares the semantic model the Percy
 // checker produces with the reference's, over the checker corpus.
 func TestPercySemanticsMatchesReference(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercySemantics(t)
@@ -647,6 +648,7 @@ func TestPercySemanticsMatchesReference(t *testing.T) {
 // explicit expected text, so that a format change is caught even if both
 // implementations change together.
 func TestPercySemanticsOutputFormat(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercySemantics(t)
@@ -679,6 +681,7 @@ func TestPercySemanticsOutputFormat(t *testing.T) {
 // by node rather than by text or position: two uses of the same name, resolving
 // to different declarations, must differ.
 func TestAnnotationIdentitiesDistinguishSameNames(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercySemantics(t)
@@ -754,6 +757,7 @@ func TestAnnotationIdentitiesDistinguishSameNames(t *testing.T) {
 // TestEmptyModelOnFailure checks that a failed check reports the error and no
 // model, so that a partial result cannot be mistaken for a successful one.
 func TestEmptyModelOnFailure(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercySemantics(t)
@@ -774,6 +778,7 @@ func TestEmptyModelOnFailure(t *testing.T) {
 // TestModelIsIsolatedBetweenInvocations checks that one check does not leak into
 // the next: the same input must render identically after a different one.
 func TestModelIsIsolatedBetweenInvocations(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercySemantics(t)

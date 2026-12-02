@@ -32,6 +32,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -123,6 +124,10 @@ func fileHash(t *testing.T, path string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// cachedBuildLocks serializes concurrent misses for the same cache entry
+// inside one test process. Cross-process races still use atomic renames.
+var cachedBuildLocks sync.Map
+
 // cachedBuild returns the compiled binary for one content key, building and
 // publishing it when the cache has no entry. The returned path is immutable:
 // callers may run it and must not overwrite or delete it. A failed build is
@@ -138,6 +143,13 @@ func cachedBuild(t *testing.T, kind, key string, build func(path string) error) 
 		return fallback
 	}
 	entry := filepath.Join(directory, kind+"-"+key)
+	// Serialize misses for the same entry inside this process. Parallel tests
+	// commonly request the stage-1 driver at the same time; without this, a
+	// cold cache would compile it once per waiter.
+	lockValue, _ := cachedBuildLocks.LoadOrStore(entry, &sync.Mutex{})
+	lock := lockValue.(*sync.Mutex)
+	lock.Lock()
+	defer lock.Unlock()
 	if information, err := os.Stat(entry); err == nil && information.Size() > 0 && information.Mode().Perm()&0o111 != 0 {
 		return entry
 	}

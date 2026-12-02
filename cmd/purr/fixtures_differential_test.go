@@ -37,6 +37,7 @@ func fixtureNames() []string {
 // backend, compares the unit with the reference generator's, and compiles and runs
 // the ones it can generate.
 func TestPercyFixturesThroughPercyBackend(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyUnit(t)

@@ -1231,6 +1231,7 @@ func describeCheckerCase(testCase checkerCase) string {
 // TestPercyCheckerMatchesReference runs the whole corpus through both
 // implementations and compares their rendered results.
 func TestPercyCheckerMatchesReference(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyChecker(t)
@@ -1313,6 +1314,7 @@ func compareNonASCIIChecker(t *testing.T, testCase checkerCase, want, got string
 // expected text, so that a change to the format is caught even if both
 // implementations change together.
 func TestPercyCheckerOutputFormat(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyChecker(t)
@@ -1372,6 +1374,7 @@ func TestPercyCheckerOutputFormat(t *testing.T) {
 // program can be checked as two modules when the second is empty: the reference
 // reports the same outcome either way, on the whole single-module corpus.
 func TestEmptySecondModuleIsInert(t *testing.T) {
+	t.Parallel()
 	cases := checkerCorpus(t)
 	checked := 0
 	for _, testCase := range cases {

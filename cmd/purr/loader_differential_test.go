@@ -409,6 +409,7 @@ func loaderCases() []loaderCase {
 // TestPercyLoaderMatchesReference compares the Percy loader with the Go loader
 // over the targeted trees.
 func TestPercyLoaderMatchesReference(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyProgram(t, "loader", percyLoadProgram())
@@ -473,6 +474,7 @@ func TestPercyLoaderMatchesReference(t *testing.T) {
 // TestPercyLoaderTestsModules compares the loader over tests/modules, the real
 // nested and shared fixture, using its actual canonical paths.
 func TestPercyLoaderTestsModules(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyProgram(t, "loader", percyLoadProgram())
@@ -503,6 +505,7 @@ func TestPercyLoaderTestsModules(t *testing.T) {
 // TestPercyLoaderCorpus materializes every multi-file checker corpus case and
 // compares the loader with the reference over the resulting files.
 func TestPercyLoaderCorpus(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyProgram(t, "loader", percyLoadProgram())
@@ -558,6 +561,7 @@ func TestPercyLoaderCorpus(t *testing.T) {
 // with the Percy-written stages, compares the unit with the reference, and runs
 // it under the compiler CC selects.
 func TestPercyLoaderFullPipeline(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyProgram(t, "loadunit", percyLoadUnitProgram())

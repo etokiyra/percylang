@@ -621,6 +621,7 @@ func longListsProgram(count int) string {
 // TestPercyDeclarationsMatchReference compares the probe's declaration section
 // with the reference generator's for each targeted program.
 func TestPercyDeclarationsMatchReference(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyDeclarations(t)
@@ -662,6 +663,7 @@ func TestPercyDeclarationsMatchReference(t *testing.T) {
 // actually exercise every declaration section, so a section that silently emits
 // nothing cannot pass the comparison.
 func TestPercyDeclarationsSectionsArePresent(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyDeclarations(t)
@@ -712,6 +714,7 @@ fn main() {
 // module changes nothing, which is what lets the probe always read two modules
 // while a targeted case supplies one.
 func TestPercyDeclarationsEmptySecondModuleIsInert(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyDeclarations(t)
@@ -743,6 +746,7 @@ func TestPercyDeclarationsEmptySecondModuleIsInert(t *testing.T) {
 // reference rejects for its entry point rule is skipped, because that rule is not
 // part of this phase.
 func TestPercyDeclarationsCorpus(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyDeclarations(t)
@@ -869,6 +873,7 @@ func countFunctionDeclarations(modules []*parser.Module) int {
 // modified form does not check or generate is left out, which is how a collision
 // with a declaration named main is handled.
 func TestPercyDeclarationsCorpusWithoutEntryPoint(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyDeclarations(t)
@@ -944,6 +949,7 @@ func TestPercyDeclarationsCorpusWithoutEntryPoint(t *testing.T) {
 // rather than producing a short section, and no smaller capacity succeeds either,
 // which is what "exact" means for a chunk count.
 func TestPercyDeclarationsCapacity(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyDeclarations(t)
@@ -1033,6 +1039,7 @@ func TestPercyDeclarationsCapacity(t *testing.T) {
 // rejects is never reported as a section, and that the error is the checker's
 // own.
 func TestPercyDeclarationsRejectsInvalidPrograms(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyDeclarations(t)
@@ -1077,6 +1084,7 @@ func TestPercyDeclarationsRejectsInvalidPrograms(t *testing.T) {
 // for a program the reference generator rejects for that reason. The expected
 // section is written out by hand, so this also pins the exact format.
 func TestPercyDeclarationsWithoutEntryPoint(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyDeclarations(t)
@@ -1138,6 +1146,7 @@ func TestPercyDeclarationsWithoutEntryPoint(t *testing.T) {
 // does not claim that a complete generated program builds. That belongs to the
 // phase that emits the rest of the unit.
 func TestPercyDeclarationsCompile(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyDeclarations(t)

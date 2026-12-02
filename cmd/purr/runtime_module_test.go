@@ -62,6 +62,7 @@ func runPercyWithRuntime(t *testing.T, executable, runtimeSource, root, imported
 }
 
 func TestRuntimeModuleMemoryHelper(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	source := `fn main() {
     byte[] data = new byte[3];
@@ -109,6 +110,7 @@ func TestRuntimeModuleMemoryHelper(t *testing.T) {
 }
 
 func TestRuntimeModuleWithTempDirectory(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	source := `fn main() {
     try_create_temp_directory("purr");
@@ -137,6 +139,7 @@ func TestRuntimeModuleWithTempDirectory(t *testing.T) {
 }
 
 func TestRuntimeModuleModuleIDs(t *testing.T) {
+	t.Parallel()
 	source := `fn main() {
     try_read_file("x");
     try_create_temp_directory("purr");
@@ -157,6 +160,7 @@ func TestRuntimeModuleModuleIDs(t *testing.T) {
 }
 
 func TestRuntimeModuleIntrinsics(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	runtimeSource := runtimeMemorySource(t) + `
 public fn exercise(byte[] data, string text) -> int {
@@ -235,6 +239,7 @@ public fn write_stderr(string text) -> int {
 }
 
 func TestRuntimeIntrinsicVisibilityAndErrors(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	userSource := `fn main() {
     print(int_from_byte(raw_load8(0)));
@@ -277,6 +282,7 @@ fn main() {
 }
 
 func TestRuntimeIntrinsicPercyErrors(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	checkerExecutable := buildPercyChecker(t)
 	userSource := "fn main() {\n    print(int_from_byte(raw_load8(0)));\n}\n"
@@ -309,6 +315,7 @@ func TestRuntimeIntrinsicPercyErrors(t *testing.T) {
 }
 
 func TestImportRuntimeModuleFails(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	source := filepath.Join(root, "main.pcy")
 	if err := os.WriteFile(source, []byte("import \"<runtime>\";\nfn main() {}\n"), 0o644); err != nil {
@@ -370,6 +377,7 @@ func runPercySemanticsWithRuntime(t *testing.T, executable, runtimeSource, root,
 }
 
 func TestRuntimeModuleCheckerAndSemantics(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	source := `fn main() {
     byte[] data = new byte[2];
@@ -401,6 +409,7 @@ func TestRuntimeModuleCheckerAndSemantics(t *testing.T) {
 }
 
 func TestRuntimeNegativeSize(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	runtimeSource := runtimeMemorySource(t) + `
 public fn fail_zero(byte[] data) {
@@ -451,6 +460,7 @@ public fn fail_zero(byte[] data) {
 }
 
 func TestRuntimeModuleSanitizer(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	source := `fn main() {
     byte[] data = new byte[16];
@@ -509,6 +519,7 @@ public fn exercise_words(byte[] data) {
 }
 
 func TestRuntimeModuleWithPreludePercy(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	source := `fn main() {
     try_read_file("x");
@@ -533,6 +544,7 @@ func TestRuntimeModuleWithPreludePercy(t *testing.T) {
 // its syscall-backed executable writer through the Go C pipeline and the
 // native backend. The file must exist, be executable, and hold the bytes.
 func TestRuntimeIoWriterBothPipelines(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	goPurr := goPurrReference(t)
 	nativeProbe := buildNativeProbe(t)

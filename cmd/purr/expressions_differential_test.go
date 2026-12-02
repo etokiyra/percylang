@@ -1273,6 +1273,7 @@ fn main() {
 // TestPercyExpressionsMatchReference compares the probe's rendering of every
 // expression of each targeted program with the reference generator's.
 func TestPercyExpressionsMatchReference(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyExpressions(t)
@@ -1307,6 +1308,7 @@ func TestPercyExpressionsMatchReference(t *testing.T) {
 // counted only when the probe reports it as a rendering, never as a propagated
 // failure.
 func TestPercyExpressionsEveryKind(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyExpressions(t)
@@ -1335,6 +1337,7 @@ func TestPercyExpressionsEveryKind(t *testing.T) {
 // tokens, so an operator inside a string literal or a comment cannot satisfy the
 // check.
 func TestPercyExpressionsEveryOperator(t *testing.T) {
+	t.Parallel()
 	operators := []string{"+", "-", "*", "/", "%", "<", "<=", ">", ">=", "==", "!=", "&&", "||", "!", "++", "--"}
 
 	used := make(map[string]bool)
@@ -1415,6 +1418,7 @@ fn main() {
 // produces renderings only, with no failure at all, so an unimplemented kind
 // cannot hide behind another expression's report.
 func TestPercyExpressionsEveryKindRenders(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyExpressions(t)
@@ -1460,6 +1464,7 @@ func TestPercyExpressionsEveryKindRenders(t *testing.T) {
 // program is generated and checked by the reference without complaint, so a
 // failure would be this generator's rather than the language's.
 func TestPercyExpressionsAllKindsAgreeWithTheReference(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	if _, _, _, ok := checkProgram(t, "all kinds", allKindsSource(), ""); !ok {
@@ -1474,6 +1479,7 @@ func TestPercyExpressionsAllKindsAgreeWithTheReference(t *testing.T) {
 // every program it accepts must produce exactly the expected lines, of which the
 // extractable ones are compared byte for byte.
 func TestPercyExpressionsCorpus(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyExpressions(t)
@@ -1554,6 +1560,7 @@ func TestPercyExpressionsCorpus(t *testing.T) {
 // introduced by generation. The forms the language cannot express are checked as a
 // lexical boundary rather than tested as inputs.
 func TestPercyExpressionsFloatSyntax(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	// A decimal point begins a float literal only when a digit follows it.
@@ -1629,6 +1636,7 @@ func TestPercyExpressionsFloatSyntax(t *testing.T) {
 // TestPercyExpressionsIsDeterministic checks that the probe depends only on its
 // input: the same program must produce the same bytes after a different program.
 func TestPercyExpressionsIsDeterministic(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyExpressions(t)
@@ -1654,6 +1662,7 @@ func TestPercyExpressionsIsDeterministic(t *testing.T) {
 // TestPercyExpressionsReportFormat pins the probe's line format with explicit
 // expectations, so a format change is caught even if both sides change.
 func TestPercyExpressionsReportFormat(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyExpressions(t)
@@ -1680,6 +1689,7 @@ func TestPercyExpressionsReportFormat(t *testing.T) {
 // TestPercyExpressionsReportErrors checks that a program the checker rejects is
 // reported with the checker's own error rather than as expressions.
 func TestPercyExpressionsReportErrors(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyExpressions(t)

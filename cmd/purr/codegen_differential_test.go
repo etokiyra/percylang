@@ -349,6 +349,7 @@ constructor 1 Item
 // reference generator's, and requires every predicted name to appear in the
 // reference C for the program that uses it.
 func TestPercyCodegenNamesMatchReference(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyCodegen(t)
@@ -539,6 +540,7 @@ public fn make() -> Point {
 // the reference generator's spelling, and requires the complex spellings to
 // appear in reference C.
 func TestPercyCodegenTypesMatchReference(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyCodegen(t)
@@ -650,6 +652,7 @@ func corpusLiterals(t *testing.T) []string {
 // byte lengths with the pooled literal declarations of the reference generator,
 // for every literal in the curated set and the corpus.
 func TestPercyCodegenEscapingMatchesReference(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyCodegen(t)
@@ -695,6 +698,7 @@ func TestPercyCodegenEscapingMatchesReference(t *testing.T) {
 // object and that the pool is numbered in first-use order, which the escaping
 // comparison cannot see because it compares one literal at a time.
 func TestPercyCodegenLiteralPoolOrder(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	generated := referenceC(t, "fn main() {\n    print(\"second\", \"first\", \"second\");\n}\n")
@@ -774,6 +778,7 @@ func codegenOutputCases() []codegenOutputCase {
 // boundary, the rejection of a line that does not fit, and a partial line that
 // never ends.
 func TestPercyCodegenOutputAccumulation(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyCodegen(t)
@@ -801,6 +806,7 @@ func TestPercyCodegenOutputAccumulation(t *testing.T) {
 // TestPercyCodegenIgnoresBlankAndCommentLines checks that the directive reader
 // skips what it is documented to skip and still reads every directive.
 func TestPercyCodegenIgnoresBlankAndCommentLines(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyCodegen(t)
@@ -822,6 +828,7 @@ func TestPercyCodegenIgnoresBlankAndCommentLines(t *testing.T) {
 // every result line with hand-written expectations, so that a format change is
 // caught even if the harness's tables changed with it.
 func TestPercyCodegenProbeFormat(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyCodegen(t)
@@ -962,6 +969,7 @@ func TestPercyCodegenAccumulationScaling(t *testing.T) {
 // its input: the same directives must produce the same bytes, in any order of
 // runs and after other inputs.
 func TestPercyCodegenIsDeterministic(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyCodegen(t)

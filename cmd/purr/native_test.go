@@ -172,6 +172,7 @@ fn @main () -> void
 `
 
 func TestNativeProbeHelloScene(t *testing.T) {
+	t.Parallel()
 	executable := buildNativeProbe(t)
 	result := runExternal(t, executable, nil, t.TempDir(), nil)
 	if result.status != 0 || result.stderr != "" {
@@ -188,6 +189,7 @@ func TestNativeProbeHelloScene(t *testing.T) {
 // binding allocation). The structural counts here are pinned next to spot
 // lines, because the whole 444-line rendering is mechanical.
 func TestNativeProbeBigScene(t *testing.T) {
+	t.Parallel()
 	executable := buildNativeProbe(t)
 	result := runExternal(t, executable, []string{"big"}, t.TempDir(), nil)
 	if result.status != 0 || result.stderr != "" {
@@ -230,6 +232,7 @@ func TestNativeProbeBigScene(t *testing.T) {
 }
 
 func TestNativeProbeFailures(t *testing.T) {
+	t.Parallel()
 	executable := buildNativeProbe(t)
 	cases := []struct {
 		mode string
@@ -265,6 +268,7 @@ func TestNativeProbeFailures(t *testing.T) {
 }
 
 func TestNativeProbeTooManyArguments(t *testing.T) {
+	t.Parallel()
 	executable := buildNativeProbe(t)
 	result := runExternal(t, executable, []string{"one", "two", "three", "four"}, t.TempDir(), nil)
 	if result.status != 2 {
@@ -292,6 +296,7 @@ func TestNativeProbeTooManyArguments(t *testing.T) {
 // interpreter, no dynamic section), and repeated productions must be
 // byte-identical.
 func TestNativeProbeSkeleton(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	executable := buildNativeProbe(t)
 	directory := t.TempDir()
@@ -358,6 +363,7 @@ func TestNativeProbeSkeleton(t *testing.T) {
 
 // TestNativeProbeArithScene pins the arithmetic scene's rendering.
 func TestNativeProbeArithScene(t *testing.T) {
+	t.Parallel()
 	executable := buildNativeProbe(t)
 	result := runExternal(t, executable, []string{"arith"}, t.TempDir(), nil)
 	if result.status != 0 || result.stderr != "" {
@@ -373,6 +379,7 @@ func TestNativeProbeArithScene(t *testing.T) {
 // against the C pipeline's build of the mirrored source; it also confirms a
 // repeated production is byte-identical.
 func TestNativeProbeArith(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	executable := buildNativeProbe(t)
 	directory := t.TempDir()
@@ -445,6 +452,7 @@ fn main() {
 // text, standard error only, and status 1, matching the C pipeline's build
 // of the mirrored source.
 func TestNativeProbeDivzero(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	executable := buildNativeProbe(t)
 	directory := t.TempDir()
@@ -6051,6 +6059,7 @@ func lowerCorpusSources(t *testing.T) []string {
 // sources stay deliberately small because the selector's slice frame carries
 // at most fourteen locals per function.
 func TestNativeProbeLowerCorpus(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	executable := buildNativeProbe(t)
 	purr := goPurrReference(t)
@@ -6100,6 +6109,7 @@ func TestNativeProbeLowerCorpus(t *testing.T) {
 // cross-module calls, and multi-argument print, compared with the C
 // pipeline's run and checked for deterministic production.
 func TestNativeProbeLowerModules(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	executable := buildNativeProbe(t)
 	purr := goPurrReference(t)
@@ -6145,6 +6155,7 @@ func TestNativeProbeLowerModules(t *testing.T) {
 // missing path. The program prints only the result, so the comparison covers
 // Ok text bytes and the exact open/read failure texts.
 func TestNativeProbeReadFile(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	executable := buildNativeProbe(t)
 	purr := goPurrReference(t)
@@ -6207,6 +6218,7 @@ func TestNativeProbeReadFile(t *testing.T) {
 // and a sparse file above the 256 MiB limit. stdout, stderr, and status must
 // agree, including the libc-cased strerror text in the fatal messages.
 func TestNativeProbeReadFileFatal(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	executable := buildNativeProbe(t)
 	purr := goPurrReference(t)
@@ -6278,6 +6290,7 @@ func TestNativeProbeReadFileFatal(t *testing.T) {
 // an empty argument and one containing spaces. argv[0] differs by executable
 // path, so the program prints only the length and arguments 1..n.
 func TestNativeProbeArgv(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	executable := buildNativeProbe(t)
 	purr := goPurrReference(t)
@@ -6314,6 +6327,7 @@ func TestNativeProbeArgv(t *testing.T) {
 // and lengths, so the comparison covers Set/Unset selection and the copied
 // bytes without depending on the host's PATH.
 func TestNativeProbeGetenv(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	executable := buildNativeProbe(t)
 	purr := goPurrReference(t)
@@ -6346,6 +6360,7 @@ func TestNativeProbeGetenv(t *testing.T) {
 // TestNativeProbeLowerRender pins the pooled string-literal scene's
 // rendering, byte for byte.
 func TestNativeProbeLowerRender(t *testing.T) {
+	t.Parallel()
 	executable := buildNativeProbe(t)
 	source := repoPath(t, "..", "..", "tests", "native", "pool.pcy")
 	result := runExternal(t, executable, []string{"lower", source}, t.TempDir(), nil)
@@ -6367,6 +6382,7 @@ func TestNativeProbeLowerRender(t *testing.T) {
 // stays within the seventeen-digit precision bound; literals beyond it fail
 // deterministically and belong to the failure table.
 func TestNativeProbeFloatEncode(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	executable := buildNativeProbe(t)
 	directory := t.TempDir()
@@ -6456,6 +6472,7 @@ func mustParseFloat(t *testing.T, text string) float64 {
 // TestNativeProbeLowerFloatRender pins the float scene's rendering, byte
 // for byte: bit patterns as constf constants and the SSE2 spellings.
 func TestNativeProbeLowerFloatRender(t *testing.T) {
+	t.Parallel()
 	executable := buildNativeProbe(t)
 	source := repoPath(t, "..", "..", "tests", "native", "quarters.pcy")
 	result := runExternal(t, executable, []string{"lower", source}, t.TempDir(), nil)
@@ -6472,6 +6489,7 @@ func TestNativeProbeLowerFloatRender(t *testing.T) {
 // digit scratch stores one byte at a raw offset, and every print(int) call
 // reaches "$print_int".
 func TestNativeProbeLowerIntRender(t *testing.T) {
+	t.Parallel()
 	executable := buildNativeProbe(t)
 	source := repoPath(t, "..", "..", "tests", "native", "printint.pcy")
 	result := runExternal(t, executable, []string{"lower", source}, t.TempDir(), nil)
@@ -6487,6 +6505,7 @@ func TestNativeProbeLowerIntRender(t *testing.T) {
 // byte for byte: the bool helper branches on the one-byte condition and
 // reaches the shared string "$print" routine.
 func TestNativeProbeLowerBoolRender(t *testing.T) {
+	t.Parallel()
 	executable := buildNativeProbe(t)
 	source := repoPath(t, "..", "..", "tests", "native", "printbool.pcy")
 	result := runExternal(t, executable, []string{"lower", source}, t.TempDir(), nil)
@@ -6503,6 +6522,7 @@ func TestNativeProbeLowerBoolRender(t *testing.T) {
 // pcy_rt_fail spelling for the out-of-memory text: standard error only,
 // status 1. A repeated production is byte-identical.
 func TestNativeProbeOOM(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	executable := buildNativeProbe(t)
 	directory := t.TempDir()
@@ -6544,6 +6564,7 @@ func TestNativeProbeOOM(t *testing.T) {
 // survives, must keep the loop correct through the 256 MiB limit and print
 // the close, with status 0. A repeated production is byte-identical.
 func TestNativeProbeGC(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	executable := buildNativeProbe(t)
 	directory := t.TempDir()
@@ -6588,6 +6609,7 @@ func TestNativeProbeGC(t *testing.T) {
 // "missed/unlinked/nochange/settled", so the test is sensitive to the
 // transitive edge rather than to conservative stack retention.
 func TestNativeProbeGCGraph(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	executable := buildNativeProbe(t)
 	directory := t.TempDir()
@@ -6628,6 +6650,7 @@ func TestNativeProbeGCGraph(t *testing.T) {
 // their low nibbles. A correctly aligned selector exits 0; either a
 // misaligned frame or an unpadded odd-argument call makes it nonzero.
 func TestNativeProbeAlign(t *testing.T) {
+	t.Parallel()
 	executable := buildNativeProbe(t)
 	directory := t.TempDir()
 	native := filepath.Join(directory, "align-native")
@@ -6665,6 +6688,7 @@ func TestNativeProbeAlign(t *testing.T) {
 // byte-identical. Stage 2 also lowers tests/native/arith.pcy, and that ELF is
 // byte-identical to the C-pipeline probe's and runs with the expected output.
 func TestNativeProbeNativeFixpoint(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	executable := buildNativeProbe(t)
 	directory := t.TempDir()
@@ -6762,6 +6786,7 @@ func TestNativeProbeNativeFixpoint(t *testing.T) {
 // new and run in project mode. It proves the native backend compiles the
 // whole compiler-facing program, not just the probe and fixtures.
 func TestNativeProbeToolchain(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	executable := buildNativeProbe(t)
 	directory := t.TempDir()
@@ -6848,6 +6873,7 @@ func lowerFailureWant(badDirectory string, failure lowerFailureCase) string {
 // failure: on standard output, with status 1 and empty standard error,
 // exactly like the failure scenes above.
 func TestNativeProbeLowerFailures(t *testing.T) {
+	t.Parallel()
 	executable := buildNativeProbe(t)
 	bad := repoPath(t, "..", "..", "tests", "native", "bad")
 	directory := t.TempDir()
@@ -6873,6 +6899,7 @@ func TestNativeProbeLowerFailures(t *testing.T) {
 // valid, so the failure arrives from the selector's frame layout, with the
 // C runtime's status behavior intact and no file written.
 func TestNativeProbeLowerFrameLimit(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	executable := buildNativeProbe(t)
 	directory := t.TempDir()
@@ -6912,6 +6939,7 @@ func TestNativeProbeLowerFrameLimit(t *testing.T) {
 // the Percy pipeline, and compares every probe output against the pinned
 // texts the Go pipeline produced.
 func TestNativeProbePercyPipeline(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	stage1 := buildStage1(t)
 	percyPurr := buildPurrPcyWithPercy(t, stage1)
@@ -6967,6 +6995,7 @@ func TestNativeProbePercyPipeline(t *testing.T) {
 // run through the Percy backend. The hello executable's behavior is
 // asserted directly; arith and divzero already are in their own tests.
 func TestNativeProbePercyPipelineSkeleton(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	stage1 := buildStage1(t)
 	percyPurr := buildPurrPcyWithPercy(t, stage1)
@@ -7037,6 +7066,7 @@ func TestNativeProbePercyPipelineSkeleton(t *testing.T) {
 // bytes exactly. The bad corpus lives in one directory used for every run,
 // so the canonical paths inside message texts agree too.
 func TestNativeProbePercyPipelineLower(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	stage1 := buildStage1(t)
 	percyPurr := buildPurrPcyWithPercy(t, stage1)

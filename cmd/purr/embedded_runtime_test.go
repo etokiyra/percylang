@@ -184,6 +184,7 @@ const runtimeHeaderFile = "percy_runtime.h"
 const runtimeSourceFile = "percy_runtime.c"
 
 func TestEmbeddedRuntimeReferenceMatchesCommitted(t *testing.T) {
+	t.Parallel()
 	header, source := readEmbeddedInputs(t)
 	want, err := referenceEmbeddedRuntime(header, source)
 	if err != nil {
@@ -199,6 +200,7 @@ func TestEmbeddedRuntimeReferenceMatchesCommitted(t *testing.T) {
 }
 
 func TestEmbeddedRuntimeNotIgnored(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is unavailable")
 	}
@@ -398,6 +400,7 @@ func roundTripCommitted(t *testing.T, stage1 string, committed []byte) {
 }
 
 func TestEmbeddedRuntimeGeneration(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	header, source := readEmbeddedInputs(t)
 	want, err := referenceEmbeddedRuntime(header, source)
@@ -438,6 +441,7 @@ func TestEmbeddedRuntimeGeneration(t *testing.T) {
 }
 
 func TestEmbeddedRuntimeFixture(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	committed, err := os.ReadFile(repoPath(t, "..", "..", "purr", "embedded.pcy"))
 	if err != nil {
@@ -548,6 +552,7 @@ func assertGeneratorFailure(t *testing.T, generator, root, outputPath, want stri
 }
 
 func TestEmbeddedRuntimeFailures(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	header, source := readEmbeddedInputs(t)
 	stage1 := buildStage1(t)
@@ -763,6 +768,7 @@ func TestEmbeddedRuntimeStress(t *testing.T) {
 }
 
 func TestEmbeddedRuntimeSanitizer(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 	header, source := readEmbeddedInputs(t)
 	want, err := referenceEmbeddedRuntime(header, source)

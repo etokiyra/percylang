@@ -631,6 +631,7 @@ fn main() {
 // statement needs are numbered once per translation unit, in emission order, which
 // is what makes their names unique and deterministic and what the reference does.
 func TestPercyFunctionsNumberMatchTemporaries(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyFunctions(t)
@@ -680,6 +681,7 @@ fn main() {
 // TestPercyFunctionsMatchReference compares the probe's pooled declarations and
 // function definitions with the reference generator's for each targeted program.
 func TestPercyFunctionsMatchReference(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyFunctions(t)
@@ -748,6 +750,7 @@ func countDefinitions(bodies string) int {
 // program whose bodies the reference can generate must have its pool and
 // definitions match the reference byte for byte.
 func TestPercyFunctionsCorpus(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyFunctions(t)
@@ -836,6 +839,7 @@ func TestPercyFunctionsCorpus(t *testing.T) {
 // reference's. A body that contains an assignment is no longer rejected: it is
 // emitted and compared like every other body.
 func TestPercyFunctionsAssignmentsMatchReference(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyFunctions(t)
@@ -898,6 +902,7 @@ func TestPercyFunctionsAssignmentsMatchReference(t *testing.T) {
 // TestPercyFunctionsRejectInvalidPrograms checks that a program the front end
 // rejects is reported with the front end's own error and produces no definitions.
 func TestPercyFunctionsRejectInvalidPrograms(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyFunctions(t)
@@ -953,6 +958,7 @@ func functionDifference(pool, bodies, wantPool, wantBodies string) string {
 // and a reordered pool. It corrupts a correct probe output and requires the
 // comparison to notice, so a comparison that accepted everything could not pass.
 func TestPercyFunctionsComparisonIsSensitive(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyFunctions(t)
@@ -1060,6 +1066,7 @@ func swapLines(text, first, second string) string {
 // is not what is being checked: the generated code is compiled, linked against the
 // runtime, executed, and its output compared with the values the source implies.
 func TestPercyFunctionsCompileAndRun(t *testing.T) {
+	t.Parallel()
 	requireToolchain(t)
 
 	executable := buildPercyFunctions(t)
@@ -1137,9 +1144,6 @@ int main(void) {
 	if err := os.WriteFile(filepath.Join(directory, "program.c"), []byte(unit), 0o644); err != nil {
 		t.Fatalf("writing program.c: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(directory, runtime.SourceFileName), []byte(runtime.Source()), 0o644); err != nil {
-		t.Fatalf("writing the runtime: %v", err)
-	}
 	if err := os.WriteFile(filepath.Join(directory, runtime.HeaderFileName), []byte(runtime.HeaderSource()), 0o644); err != nil {
 		t.Fatalf("writing the runtime header: %v", err)
 	}
@@ -1149,10 +1153,15 @@ int main(void) {
 		t.Fatalf("discovering the C compiler: %v", err)
 	}
 	compileFlags, linkFlags := gcBuildFlags()
+	runtimeObj, cleanupRuntime, err := runtimeObjectFor(compiler, compileFlags, directory)
+	if err != nil {
+		t.Fatalf("preparing the runtime object: %v", err)
+	}
+	defer cleanupRuntime()
 	arguments := append([]string{}, compiler[1:]...)
 	arguments = append(arguments, "-std=c11", "-Wall", "-Wextra")
 	arguments = append(arguments, compileFlags...)
-	arguments = append(arguments, "-o", "program", "program.c", runtime.SourceFileName)
+	arguments = append(arguments, "-o", "program", "program.c", runtimeObj.path)
 	arguments = append(arguments, linkFlags...)
 
 	command := exec.Command(compiler[0], arguments...)
@@ -1161,9 +1170,9 @@ int main(void) {
 	command.Stdout = &diagnostics
 	command.Stderr = &diagnostics
 	if err := command.Run(); err != nil {
-		t.Fatalf("compiling the generated unit: %v\n%s", err, diagnostics.String())
+		t.Fatalf("compiling the generated unit: %v\n%s", err, combineDiagnostics(runtimeObj.warnings, diagnostics.String()))
 	}
-	if output := strings.TrimSpace(diagnostics.String()); output != "" {
+	if output := combineDiagnostics(runtimeObj.warnings, diagnostics.String()); output != "" {
 		t.Fatalf("compiling the generated unit produced diagnostics:\n%s", output)
 	}
 

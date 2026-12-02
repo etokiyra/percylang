@@ -25,7 +25,7 @@ log=${FAKE_LOG:?}
   done
 } > "$log.args"
 cp program.c "$log.program.c"
-cp percy_runtime.c "$log.runtime.c"
+[ -f percy_runtime.c ] && cp percy_runtime.c "$log.runtime.c"
 cp percy_runtime.h "$log.runtime.h"
 mode=${FAKE_MODE:-success}
 case "$mode" in
@@ -92,6 +92,7 @@ func fakeBuildEnvironment(t *testing.T, fake, log, mode, output, tmp string) []s
 		"FAKE_LOG=" + log,
 		"FAKE_MODE=" + mode,
 		"TMPDIR=" + tmp,
+		"PURR_RUNTIME_CACHE=off",
 	}
 	if output != "" {
 		environment = append(environment, "FAKE_OUTPUT="+output)
