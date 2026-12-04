@@ -23,21 +23,30 @@ longer identity is needed). Source files use the **`.pcy`** extension.
 
 ## Quick start
 
-Building the toolchain from a checkout needs Go, a C compiler, and Boehm GC
-(`libgc`) for the frozen reference compiler:
+A Go-free first build needs a C compiler and Boehm GC (`libgc`) only to compile
+the checked-in seed:
 
 ```sh
 git clone https://github.com/etokiyra/percylang.git
 cd percylang
 
-# Build the bootstrap. The repository root has a purr/ source directory,
-# so the output goes outside it.
-go build -o /tmp/purr-bootstrap ./cmd/purr
-
-# Build the shipped tool and put it on PATH.
-mkdir -p ~/.local/bin
-/tmp/purr-bootstrap build purr.pcy -o ~/.local/bin/purr
+# Compile the C seed, build/verify/install the native toolchain, and copy std/.
+sh tools/install.sh
 export PATH="$HOME/.local/bin:$PATH"
+```
+
+If `PURR_BOOTSTRAP` or `purr` on `PATH` already names a Percy compiler, the
+installer uses it and skips the C seed. `tools/install.sh` runs
+`purr self install`: it installs `~/.local/bin/purr` and
+`~/.local/lib/percy/std`, then uses the installed binary to rebuild the
+toolchain as a bootstrap check. Every build after the first bootstrap is
+performed by the native Percy compiler.
+
+Building and testing the frozen Go reference still needs Go:
+
+```sh
+go build -o /tmp/purr-bootstrap ./cmd/purr
+go test ./...
 ```
 
 Then, with only `purr` on `PATH`:
@@ -51,6 +60,11 @@ purr run
 `purr new` writes a manifest, a `src/` directory, and a `.gitignore`. `purr run`
 builds into a temporary directory and executes the program. The toolchain that
 does this is written in Percy and emits a static ELF directly.
+
+`import "std/string.pcy";` brings the first standard-library module into a
+program. The loader also finds a `std` directory at or above the source file,
+which is what a checkout of this repository uses; see `std/README.md` for the
+full discovery order.
 
 A one-line installer is planned for `kiyra.lol`; until then, the source build
 above is the supported path.
@@ -156,13 +170,18 @@ deferred.
 | `purr new` | scaffold a binary or library project with the standard layout | works |
 | `purr build` | compile a source file, or a project in the current directory | works |
 | `purr run` | build into a temporary directory, execute, and clean up | works |
-| `purr.toml` | the strict `[package]` manifest subset | works |
+| `purr self` | staged native build and verified install of the toolchain | works: `purr self build/install` |
+| `purr.toml` | strict `[package]` and additive `[dependencies]` parsing | works |
+| `purr.lock` | offline transitive vendor resolution, deterministic lockfile, `--check` | works: `purr lock [--check]` |
+| `purr install` | checksum-verified copy from a local package source into `vendor/`, writes `purr.lock` | works: `purr install [--check]` |
+| `purr fetch` | local or HTTP registry range resolution and verified cache population | works: `purr fetch [--check]` |
+| `purr publish` | authenticated HTTP registry upload of a package bundle | works: `purr publish <name> <version>` |
+| Package imports | `import "pkg/<name>"` through the project vendor tree, including cross-package imports | works |
 | `purr add` / `remove` | manage dependencies | planned |
-| `purr test` | compile and run a project's tests | planned |
-| `purr fmt` | one canonical formatting, no options | planned |
-| `purr doc` | generate browsable documentation | planned |
-| `purr install` / `publish` | the package ecosystem | planned |
-| `purr lsp` | diagnostics, completion, navigation, hover | planned |
+| `purr test` | per-test status, glob/substring selection, exclusions, skip markers | works: `purr test [--list] [pattern]...` |
+| `purr fmt` | one canonical formatting, no options | works: `purr fmt <path>... [--check]` |
+| `purr doc` | Markdown for one module or a whole project with an index | works: `purr doc <path> [-o <dir>]` |
+| Diagnostics | position header, source excerpt, caret, and kind note/help for build/run | works || `purr lsp` | diagnostics, completion, navigation, hover | planned |
 
 With no source argument and a `purr.toml` in the current directory, `build` and
 `run` enter project mode: they read the manifest, use `src/main.pcy`, and write
@@ -180,7 +199,7 @@ explicit deferred error.
 | Native backend | default for the shipped `purr`: typed IR, x86-64 selector, static ELF64 writer, conservative mark-sweep GC, exact `%g` float printing, 16-byte System V stack alignment |
 | C backend | complete and kept as the frozen reference; the Go CLI still uses it and the bootstrap still needs a C compiler |
 | Self-hosting | the C pipeline and the native pipeline each reach a byte-identical fixpoint; Go still builds stage 1 |
-| Standard library | not started; the currently available surface is the built-in set |
+| Standard library | started: `std/string`, `std/test`, `std/sha256`, `std/crypto`, `std/bigint`, `std/ec`, `std/x509`, `std/array`, `std/io`, `std/map`, `std/net`, and `std/http` |
 | Package management, formatter, test runner, docs, LSP | planned |
 | Platforms | Linux x86-64 for the native backend; the C reference is portable in principle |
 
@@ -203,9 +222,11 @@ diagnostics, native ELFs, and program behavior are compared byte for byte.
 | `purr/` | the Percy-written `purr` toolchain (`purr.pcy`, `purr/*.pcy`) and the embedded C runtime |
 | `runtime/csrc/` | the MIT-licensed C runtime linked into programs built by the C reference |
 | `runtime/pcy/` | the MIT-licensed Percy runtime helpers used by the native backend |
+| `std/` | the MIT-licensed standard library written in Percy (`std/string`, `test`, `sha256`, `crypto`, `bigint`, `ec`, `x509`, `array`, `io`, `map`, `net`, `http`) |
 | `tests/` | end-to-end fixtures and their expected output |
 | `tests/native/` | the native backend's execution corpus |
-| `tools/` | `embed_runtime`, which regenerates `purr/embedded.pcy` |
+| `bootstrap/` | the checked-in C seed that bootstraps the native toolchain without Go |
+| `tools/` | runtime embedding, seed build, and installer scripts |
 
 The compiler is GPL-3.0-or-later. The runtime and everything linked into a
 compiled program are MIT, so programs you write in Percy are yours to license as

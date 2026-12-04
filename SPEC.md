@@ -9,8 +9,9 @@ compilation model. The Go reference and the Percy-written toolchain both
 implement this surface: the reference lexer, parser, checker, C generator, and C
 runtime, and the Percy lexer, parser, checker, loader, C generator, and native
 backend that writes static ELF64 executables. `purr build` and `purr run` use the
-native backend by default and need no C compiler. A standard library, a package
-ecosystem, and a Go-free bootstrap remain future work.
+native backend by default and need no C compiler. A complete standard library, a
+package ecosystem, and a Go-free bootstrap remain future work; the first
+standard-library module is `std/string.pcy` (Section 20.9).
 
 ---
 
@@ -142,7 +143,7 @@ The following words are reserved keywords and cannot be used as ordinary
 identifiers:
 
 ```text
-struct if else while for break continue return
+struct if else while for in break continue return
 fn new import public private
 enum union match
 map
@@ -427,7 +428,8 @@ Section 19 for the full model and its consequences.
 
 ## 12. Control flow
 
-Percy supports `if`/`else if`/`else`, `while`, and C-style `for`:
+Percy supports `if`/`else if`/`else`, `while`, C-style `for`, and
+`for`-`in` over an array:
 
 ```text
 if (condition) {
@@ -445,14 +447,33 @@ while (condition) {
 for (int index = 0; index < 10; index++) {
     // ...
 }
+
+for (int value in values) {
+    // ...
+}
 ```
 
 - Conditions are always parenthesized.
 - Bodies are brace-delimited blocks.
-- The `for` header is `(init; condition; increment)`, where `init` may declare a
-  variable or be any expression. The example uses the postfix increment
-  `index++`. Each of the three clauses may be empty, as in `for (;;)` or
-  `for (int i = 0; ; )` (Section 17).
+- The C-style `for` header is `(init; condition; increment)`, where `init` may
+  declare a variable or be any expression. The example uses the postfix
+  increment `index++`. Each of the three clauses may be empty, as in `for (;;)`
+  or `for (int i = 0; ; )` (Section 17).
+- A `for`-`in` header is `(ElementType name in collection)`. The collection must
+  have type `ElementType[]` for an array or a map whose key type is
+  `ElementType`; the name is bound to a fresh mutable local of `ElementType` on
+  each iteration, and the collection expression is evaluated once before the
+  first iteration. For an array, iteration starts at index 0 and visits every
+  element in increasing index order. For a map, iteration visits each key once,
+  in an order that is **not specified**; the keys are a snapshot taken before the
+  first iteration, and the loop body can look up `map[key]`. Nested arrays work
+  because `ElementType` may itself be an array type. The loop is defined as the
+  equivalent indexed `for`, so `break` and `continue` keep their ordinary
+  meanings, an empty array or map performs no iterations, and assigning to the
+  loop variable changes only that local. The lowering uses compiler-generated
+  local names and the internal `$iter_items` and `$array_length` builtins, which
+  the lexer cannot spell, so a user function named `length` cannot change the
+  loop bound.
 - `break;` and `continue;` are supported. Both are statements terminated by a
   semicolon and require an enclosing `while` or `for`; outside a loop they are a
   checker error. `break` exits the innermost enclosing loop. `continue` begins
@@ -689,8 +710,12 @@ outcome here.
   with its driver in `selfhost/check.pcy`, and is compared against the Go
   reference checker by a differential test. It also is not part of the production
   pipeline (Section 27).
-- Self-hosting, a native (LLVM or assembly) backend, and the standard library
-  are not implemented (Section 19.9).
+- The native backend that writes static ELF64 executables is implemented and is
+  the default for the shipped `purr`; the C backend remains the frozen
+  reference. Self-hosting is complete at the C level and at the native stage
+  fixpoint, but Go still builds stage 1. The first standard-library module is
+  `std/string.pcy` (Section 20.9); the rest of the standard library is not
+  implemented.
 
 ---
 
@@ -740,6 +765,7 @@ statement        = block
                  | if
                  | while
                  | for
+                 | for_each
                  | break
                  | continue
                  | return
@@ -754,6 +780,7 @@ if               = "if" "(" expression ")" block [ "else" ( if | block ) ] ;
 while            = "while" "(" expression ")" block ;
 for              = "for" "(" [ for_init ] ";" [ expression ] ";" [ expression ] ")" block ;
 for_init         = variable_declaration | expression ;
+for_each         = "for" "(" type IDENT "in" expression ")" block ;
 return           = "return" [ expression ] ";" ;
 match            = "match" "(" expression ")" "{" { arm } "}" ;
 arm              = IDENT [ "(" [ IDENT { "," IDENT } ] ")" ] block ;
@@ -772,11 +799,12 @@ shift            = additive { ( "<<" | ">>" ) additive } ;
 additive         = multiplicative { ( "+" | "-" ) multiplicative } ;
 multiplicative   = unary { ( "*" | "/" | "%" ) unary } ;
 unary            = ( "-" | "~" | "!" | "++" | "--" ) unary | postfix ;
-postfix          = primary { call | member | index | "++" | "--" } ;
+postfix          = primary { call | member | index | slice | "++" | "--" } ;
 call             = "(" [ arguments ] ")" ;
 arguments        = expression { "," expression } ;
 member           = "." IDENT ;
 index            = "[" expression "]" ;
+slice            = "[" expression ".." expression "]" ;
 primary          = INT | FLOAT | STRING | "true" | "false"
                  | IDENT
                  | struct_literal
@@ -784,7 +812,8 @@ primary          = INT | FLOAT | STRING | "true" | "false"
                  | array_creation
                  | map_creation
                  | "(" expression ")" ;
-array_creation   = "new" type "[" expression "]" ;
+array_creation   = "new" type "[" expression "]"
+                 | "new" type "{" [ expression { "," expression } ] "}" ;
 map_creation     = "new" "map" "[" type "]" type ;
 struct_literal   = IDENT "{" [ field_inits ] "}" ;
 variant_literal  = IDENT "." IDENT "{" [ field_inits ] "}" ;
@@ -1070,14 +1099,15 @@ Notes:
 
 ### 18.8 Built-in functions
 
-Twenty-five functions are provided by the language: `print`, `eprint`, `exit`,
-`length`, `push`, `argv`, `has`, `substring`, `read_file`, `try_read_file`,
-`try_write_file`, `try_write_bytes`, `try_create_directory`, `try_remove`,
-`try_list_directory`, `try_run`, `try_run_capture`, `try_current_directory`,
-`try_getenv`, `try_file_info`, `try_create_temp_directory`, `int_from_byte`,
-`byte_from_int`, `string_to_bytes`, and `bytes_to_string`. All are represented in the semantic environment rather than
-special-cased in expression checking. A user-defined top-level declaration with
-the same name shadows the built-in.
+Twenty-six functions are provided by the language: `print`, `eprint`, `exit`,
+`length`, `push`, `argv`, `has`, `remove`, `substring`, `read_file`,
+`try_read_file`, `try_write_file`, `try_write_bytes`, `try_create_directory`,
+`try_remove`, `try_list_directory`, `try_run`, `try_run_capture`,
+`try_current_directory`, `try_getenv`, `try_file_info`,
+`try_create_temp_directory`, `int_from_byte`, `byte_from_int`,
+`string_to_bytes`, and `bytes_to_string`. All are represented in the semantic
+environment rather than special-cased in expression checking. A user-defined
+top-level declaration with the same name shadows the built-in.
 
 **`print`**
 
@@ -1167,6 +1197,17 @@ the same name shadows the built-in.
 - Passing a non-map first argument, a key of the wrong type, or the wrong number
   of arguments is an error.
 - Its return type is `bool`.
+
+**`remove`**
+
+- `remove(map, key)` takes exactly two arguments: a map and a key of the map's
+  key type. It deletes the entry when the key is present and returns `true`; when
+  the key is absent it changes nothing and returns `false` (Section 24.6).
+- Passing a non-map first argument, a key of the wrong type, or the wrong number
+  of arguments is an error.
+- Its return type is `bool`.
+- Iteration order is not specified, so removal does not promise a particular
+  order for the remaining entries.
 
 **`substring`**
 
@@ -1738,9 +1779,11 @@ is **deferred**.
 - The runtime also provides `pcy_rt_string_equal`, `pcy_rt_string_concat`,
   `pcy_rt_string_append`, `pcy_rt_string_length`, `pcy_rt_string_at`,
   `pcy_rt_substring`, `pcy_rt_array_new`, `pcy_rt_array_at`,
+  `pcy_rt_array_literal`, `pcy_rt_array_slice`,
   `pcy_rt_array_length`, `pcy_rt_array_push`, `pcy_rt_set_args`,
   `pcy_rt_argv`, `pcy_rt_map_new`,
-  `pcy_rt_map_set`, `pcy_rt_map_at`, `pcy_rt_map_has`, `pcy_rt_map_length`,
+  `pcy_rt_map_set`, `pcy_rt_map_at`, `pcy_rt_map_has`, `pcy_rt_map_remove`,
+  `pcy_rt_map_keys`, `pcy_rt_map_length`,
   `pcy_rt_read_file`, `pcy_rt_try_read_file`, `pcy_rt_try_write_file`,
   `pcy_rt_try_write_bytes`, `pcy_rt_try_create_directory`,
   `pcy_rt_try_remove`, `pcy_rt_try_list_directory`, `pcy_rt_try_run`,
@@ -1912,8 +1955,10 @@ targets the host platform; cross-compilation and Windows are **not** supported.
 9. `float` prints with `%g` and `bool` prints as `true`/`false`.
 10. Optimization is left to the system C compiler; the compiler passes no
     optimization level of its own.
-11. Self-hosting and the standard library are not implemented. The long-term
-    roadmap is recorded in AGENTS.md.
+11. Self-hosting is not complete, and a complete standard library is not
+    implemented; `std/string.pcy` is the first standard-library module
+    (Section 20.9). A Go-free bootstrap and the rest of the ecosystem remain on
+    the roadmap recorded in AGENTS.md.
 12. Arrays are GC-managed references with pointer-copy assignment; elements are
     zero-initialized; access is bounds-checked at runtime (Section 21).
 13. A program may span several modules; a file is a module, imports resolve by
@@ -2078,18 +2123,14 @@ too. No operation mixes bytes and code points.
 
 ### 20.7 Deferred string operations
 
-The following are **not** implemented in this revision and must not be assumed:
+The following are **not** implemented as language operations and must not be
+assumed. Several are now provided by the standard library (Section 20.9), but
+none of them is a built-in, an operator, or new syntax.
 
 - Ordering comparisons and string ordering (so range checks over strings must be
   written as explicit byte comparisons).
-- Searching, replacing, splitting, and joining.
 - Interpolation, raw strings, and multiline strings.
 - Mutable strings and in-place mutation.
-- **Conversions between strings and other types**, including `int` to `string`
-  and `string` to `int`. This is deliberately deferred: diagnostics can print
-  numbers directly (`print("at", line, column)` accepts several arguments), and a
-  lexeme is produced with `substring`, so neither conversion is required for a
-  lexer in this revision.
 - **Code-point (Unicode) operations**: there is no way to decode a UTF-8
   sequence into a code point, and no character type. Non-ASCII text is handled
   as bytes.
@@ -2111,7 +2152,307 @@ The following are **not** implemented in this revision and must not be assumed:
    the existing integer comparisons without new syntax.
 9. Indexing is read-only, and both indexing and `substring` fail deterministically
    when out of range.
-10. `int`-to-`string` and `string`-to-`int` conversions are deferred (Section 20.7).
+10. `int`-to-`string` and `string`-to-`int` conversion are **library functions**
+    in `std/string.pcy`, not built-ins or operators (Section 20.9).
+
+### 20.9 Standard library: `std/string.pcy`
+
+The first standard-library module is `std/string.pcy`, written in Percy over the
+existing built-ins. Its functions are ordinary `public` declarations, so they
+join the program's shared public namespace and are called without qualification
+after `import "std/string.pcy";`. They are MIT-licensed and compiled into the
+user program like any other module.
+
+Every operation is byte-oriented, consistent with Section 20.6. A "character"
+test is an ASCII byte test; multi-byte UTF-8 text is processed byte by byte.
+
+| Function | Result |
+| --- | --- |
+| `starts_with(text, prefix)` | `bool`; an empty prefix matches every string |
+| `ends_with(text, suffix)` | `bool`; an empty suffix matches every string |
+| `index_of(text, needle)` | first byte index, or `-1`; an empty needle returns 0 |
+| `contains(text, needle)` | `bool`; an empty needle is contained |
+| `split(text, separator)` | `string[]`; adjacent separators produce empty parts; splitting the empty string yields one empty part; an empty separator splits into one part per byte, so the empty string yields an empty array |
+| `join(parts, separator)` | `string`; an empty array yields the empty string |
+| `replace(text, old, replacement)` | `string`; replaces non-overlapping occurrences; an empty `old` leaves the text unchanged |
+| `trim(text)` | `string`; removes leading and trailing ASCII whitespace (bytes 9 through 13 and 32) |
+| `to_upper(text)` | `string`; maps ASCII `a`..`z`, leaving other bytes unchanged |
+| `to_lower(text)` | `string`; maps ASCII `A`..`Z`, leaving other bytes unchanged |
+| `repeat(text, count)` | `string`; a count of zero or less yields the empty string |
+| `int_to_string(value)` | decimal `string`, including the minus sign and the most negative 64-bit value |
+| `string_to_int(text)` | `int`; accepts an optional leading `+` or `-` and one or more decimal digits |
+
+`string_to_int` is strict. Empty input, a sign without digits, any other byte,
+and a value outside the signed 64-bit range are **fatal runtime errors**: the
+program writes `purr: invalid integer: "<text>"` to standard error and exits
+with status 1. A recoverable variant belongs with the result-union conventions
+of Section 22.2 and is deferred.
+
+The library's helpers are private to its module and do not enter the public
+namespace. Adding a standard module follows the loader rule in Section 22.4 and
+does not change the language's built-in set.
+
+### 20.10 Standard library: `std/net.pcy`
+
+`std/net.pcy` implements minimal IPv4 TCP client sockets in Percy over the
+compiler-reserved `syscall` intrinsic. Only the copy loaded from the configured
+standard-library root is trusted to use the raw surface; an ordinary user module
+still cannot call `syscall`, `address_of`, or the raw memory intrinsics.
+
+- `tcp_connect(host, port) -> NetConnectResult` accepts a dotted IPv4 literal, a
+  host name resolved through DNS A records, or `localhost`, and a port in
+  `1..65535`. It returns `Ok { socket }` with a descriptor the caller must close,
+  or `Failed { message }` with the Go-style operating-system text
+  (`connection refused`, `network is unreachable`, and so on).
+- `resolve_a(host) -> ResolveResult` queries the configured resolver over UDP
+  and returns the first A record as dotted text. `PERCY_DNS_SERVER` selects
+  `ip` or `ip:port`; otherwise the first `nameserver` in `/etc/resolv.conf` is
+  used with port 53. `PERCY_DNS_TIMEOUT_MS` bounds the wait for a reply,
+  defaulting to 2000. The query handles DNS name compression and CNAME chains
+  by scanning for an A record; AAAA/MX and other record types are not queried.
+- `tcp_send(socket, data)` writes all bytes, retrying short writes, and returns
+  the byte count. `tcp_receive(socket, limit)` reads up to `limit` bytes; an
+  empty string means the peer closed the connection.
+- `tcp_send_deadline(socket, data, deadline)` and
+  `tcp_receive_deadline(socket, limit, deadline)` take an absolute
+  `net_now_millis()` deadline; `-1` waits indefinitely. A poll timeout returns
+  `write timed out` or `read timed out`. Writes and reads wait for readiness
+  with `poll` and recompute the remaining time on every loop, so one deadline
+  bounds the whole operation.
+- `net_now_millis()` reads `CLOCK_MONOTONIC` through the trusted syscall
+  surface and returns milliseconds, or `-1` when the clock is unavailable.
+- `tcp_close(socket) -> int` closes the descriptor and returns 0 or a negative
+  errno.
+
+The raw syscall wrapper now returns a negative errno on both the C and native
+backends, so these messages agree across pipelines. `tcp_connect` remains a
+blocking connect, so its upper bound is the operating system's; IPv6, UDP as a
+public API, TLS, server sockets, and non-Linux hosts are **deferred**. The
+module is Linux x86-64 only, matching the native backend.
+
+### 20.11 Standard library: `std/http.pcy`
+
+`std/http.pcy` provides a minimal HTTP/1.1 client:
+
+- `http_request(method, url, extra_headers, body) -> HttpResponse` where a
+  success is `Ok { int status; string body; }`. It supports `http://` URLs with
+  an IPv4 literal, a DNS-resolved host name, or `localhost`, an optional port
+  (default 80), and a path. The request uses `Connection: close` and sends any
+  extra header lines verbatim; `body` is sent with a computed `Content-Length`.
+  The response is read to EOF or a 16 MiB cap.
+- `http_get(url)` is `http_request("GET", url, "", "")`.
+
+`Content-Length` bounds the body when present. A `Transfer-Encoding: chunked`
+response is decoded, including chunk extensions and the zero-size terminator;
+a malformed chunked body is a `Failed` result. A non-2xx status is still a
+successful `Ok` carrying that status, so the caller can inspect the body.
+
+`PERCY_HTTP_TIMEOUT_MS` bounds the request after the connection is established,
+covering both the write and every response read, and defaults to 30000. Zero
+disables the deadline. The deadline is computed once from `net_now_millis()`
+and shared by `tcp_send_deadline` and `tcp_receive_deadline`, so a stalled peer
+cannot hang the client indefinitely. A DNS lookup is bounded separately by
+`PERCY_DNS_TIMEOUT_MS`.
+
+HTTPS, redirects, request streaming, keep-alive, and a connect deadline are
+**deferred**. This client exists to unblock the network seed update and the
+registry transport; it is not a general web client.
+
+### 20.12 Standard library: `std/sha256.pcy` and `std/crypto.pcy`
+
+`std/sha256.pcy` exposes `sha256_bytes(data: byte[]) -> byte[]` for the 32-byte
+digest and `sha256_hex(text: string) -> string` for 64 lowercase hex digits.
+The digest is returned as `byte[]` because a digest can contain NUL bytes,
+which Percy strings cannot represent.
+
+`std/crypto.pcy` provides the first TLS prerequisites:
+
+- `hmac_sha256(key, message: byte[]) -> byte[]` implements HMAC-SHA256, hashing
+  keys longer than the 64-byte block first.
+- `hmac_sha256_hex(key, message: string) -> string` is the text convenience.
+- `hkdf_sha256(ikm, salt, info: byte[], size: int) -> byte[]` implements RFC
+  5869 extract-and-expand, treating an empty salt as 32 zero bytes. A size of
+  zero, a negative size, or a size above 255*32 yields an empty array.
+- `hkdf_sha256_hex(...)` is the text convenience.
+- `constant_time_equal(left, right: byte[]) -> bool` compares without an early
+  exit.
+- `crypto_hex(data) -> string` and `crypto_from_hex(text) -> byte[]` encode and
+  decode lowercase/uppercase hex; invalid or odd-length input decodes to an
+  empty array.
+- `chacha20_xor(key, nonce, counter, input: byte[]) -> byte[]` applies the
+  RFC 8439 ChaCha20 keystream.
+- `poly1305(key, message: byte[]) -> byte[]` computes the one-time
+  authenticator over a 32-byte key.
+- `chacha20_poly1305_encrypt(key, nonce, aad, plaintext: byte[]) -> AeadResult`
+  returns `Ok { data }` with ciphertext followed by the 16-byte tag, or
+  `Failed { message }`.
+- `chacha20_poly1305_decrypt(key, nonce, aad, ciphertext: byte[]) -> AeadResult`
+  expects the tag at the end, authenticates in constant time, and returns
+  `Ok { data }` or `Failed { message = "authentication tag mismatch" }`. A key
+  that is not 32 bytes or a nonce that is not 12 bytes is
+  `invalid key length` / `invalid nonce length`; fewer than 16 ciphertext bytes
+  is `ciphertext is too short`.
+
+The AEAD MAC input follows RFC 8439 exactly: `AAD || pad16(AAD) ||
+ciphertext || pad16(ciphertext) || le64(len(AAD)) || le64(len(ciphertext))`.
+The length fields are **byte** counts, not bit counts. The implementation is
+branch-free with respect to key, nonce, and message bytes; all selection uses
+arithmetic masks.
+
+The differential test covers RFC 4231 HMAC vectors, RFC 5869 HKDF vectors
+(including an 82-byte output spanning three blocks), RFC 8439's AEAD vector
+(checked against a hard-coded ciphertext and tag), random keys, nonces, AAD,
+and plaintext sizes from zero through 1024 bytes, round trips, tampered tags,
+and every error path through both pipelines. The AEAD is written in Percy and
+is not yet optimized: a 1 MiB encrypt-plus-decrypt round trip takes roughly
+1.5 seconds under the current native and C pipelines, which is adequate for
+small registry and seed records but is a performance target after independence.
+The TLS handshake and record layer remain **deferred**; they build on this
+module, SHA-256, HKDF, and the certificate module in Section 20.13.
+
+### 20.13 Standard library: `std/bigint.pcy` and `std/x509.pcy`
+
+`std/bigint.pcy` implements unsigned big integers as little-endian arrays of
+24-bit limbs and provides `big_from_bytes`, `big_to_bytes`, `big_compare`,
+`big_is_less`, `big_is_zero`, and `big_modexp_bytes`, which computes
+`base^exponent mod modulus` through Montgomery multiplication. The modulus
+must be odd; a base at least as large as the modulus, an empty exponent, or a
+zero modulus returns an empty array. A differential test compares it with
+Go's `math/big` for moduli from one through 256 bytes, exponents including
+65537, and zero/one edge cases through both pipelines.
+
+`std/x509.pcy` parses a DER certificate into `Certificate`:
+
+- `der`, `tbs` (the exact TBS bytes), `signature`, `signature_algorithm` (a
+  dotted OID), and the raw `signature_parameters`.
+- `public_key_algorithm` and `public_key` (the subjectPublicKeyInfo algorithm
+  OID and BIT STRING payload).
+- `subject` and `issuer` (the exact Name DER), `serial` (INTEGER bytes with
+  sign padding removed), and `not_before`/`not_after` (the raw UTCTime or
+  GeneralizedTime text).
+- `is_ca` from basicConstraints and `dns_names` from subjectAltName dNSName
+  entries.
+
+`x509_parse(der) -> CertificateResult` rejects truncated or non-certificate
+DER with `not a DER certificate` and reports specific field errors.
+`x509_verify(certificate, issuer) -> VerifyResult` checks the certificate's
+signature with the issuer's public key:
+
+- `sha256WithRSAEncryption` (1.2.840.113549.1.1.11) verifies RSA PKCS#1 v1.5
+  over SHA-256.
+- `RSASSA-PSS` (1.2.840.113549.1.1.10) verifies PSS with SHA-256,
+  MGF1-SHA256, and a 32-byte salt; both implicit `[2]` and explicit `[2]`
+  saltLength encodings are accepted. Other PSS parameters report
+  `unsupported RSASSA-PSS parameters`.
+- `ecdsa-with-SHA256` (1.2.840.10045.4.3.2) verifies ECDSA over NIST P-256
+  (secp256r1) when the issuer's key is an uncompressed P-256 point. The curve
+  OID from subjectPublicKeyInfo is checked; other curves report
+  `unsupported elliptic curve <oid>`, and other ECDSA hash algorithms report
+  `unsupported signature algorithm <oid>`. Verification follows SEC 1 with
+  Montgomery field arithmetic and Jacobian coordinates, validates the public
+  point is on the curve, and rejects r or s outside `1..n-1`.
+  SHA-384/SHA-512 variants, chain building, validity-time checks, key usage,
+  and name constraints are **deferred**. A valid signature yields
+  `Ok { valid = true }`; a wrong key, tampered TBS, tampered signature,
+  invalid scalar, or off-curve point yields `Ok { valid = false }`.
+
+The differential test generates RSA-2048 CA/leaf, RSA-PSS, ECDSA P-256
+CA/leaf, P-384, and SHA-384 certificates with Go's crypto/x509, then compares
+parsed fields, successful and failing verifications, and the explicit
+unsupported paths through both pipelines.
+
+### 20.14 Standard library: `std/array.pcy`
+
+`std/array.pcy` provides array helpers over the built-in `length` and indexing.
+Percy has no generics, so the functions are named by element type; the int and
+string families follow identical rules.
+
+| Function | Result |
+| --- | --- |
+| `contains_int(values, needle)` | `bool`; the empty array contains nothing |
+| `index_of_int(values, needle)` | first index, or `-1` when absent |
+| `sum_int(values)` | sum of every element; the empty array sums to 0 |
+| `copy_int(values)` | fresh array with the same elements |
+| `reverse_int(values)` | fresh array in reverse order; empty stays empty |
+| `concat_int(left, right)` | fresh array with `left` then `right`; either may be empty |
+| `contains_string(values, needle)` | `bool`; compares string content |
+| `index_of_string(values, needle)` | first index, or `-1` when absent |
+| `copy_string(values)` | fresh array with the same elements |
+| `reverse_string(values)` | fresh array in reverse order |
+| `concat_string(left, right)` | fresh array with `left` then `right` |
+
+Every function that returns an array allocates a fresh one, so mutating a
+result never changes an input. `tests/std_array.pcy` covers empty arrays,
+duplicates, negative integers, empty string elements, copies, reversals,
+concatenation, and alias independence; it runs through the reference C
+pipeline, the fully Percy-written loader/checker/generator pipeline, and the
+native backend via `tests/native/stdarray.pcy`.
+
+### 20.15 Standard library: `std/io.pcy`
+
+`std/io.pcy` narrows the compiler's `try_*` file and directory unions into four
+stable result shapes. Error messages stay the built-ins' Go-compatible
+operating-system text.
+
+- `IoText { Ok { string text; } Failed { string message; } }`
+- `IoNames { Ok { string[] names; } Failed { string message; } }`
+- `IoStatus { Ok { bool done; } Failed { string message; } }`
+- `IoInfo { Ok { IoEntry entry; } Failed { string message; } }`, where
+  `IoEntry` carries `exists`, `is_file`, `is_directory`, `is_symlink`,
+  `executable`, and `size`.
+
+Functions:
+
+| Function | Result |
+| --- | --- |
+| `read_text(path)` | `IoText`; complete file contents |
+| `read_lines(path)` | `IoNames`; split on `\n`, one trailing newline adds no final empty line, a CR stays part of the line, an empty file has no lines |
+| `write_text(path, text)` | `IoStatus`; create or truncate |
+| `write_bytes(path, data)` | `IoStatus`; create or truncate with `byte[]` contents |
+| `write_lines(path, lines)` | `IoStatus`; one line per element, `\n` separators, final newline, empty array writes an empty file |
+| `info(path)` | `IoInfo`; a missing path is `Ok` with `exists = false` |
+| `exists(path)` | `bool`; a failing lookup reports false |
+| `file_size(path)` | `int`; `-1` when missing or the lookup fails |
+| `make_directory(path)` | `IoStatus`; an existing directory is success, an existing non-directory fails |
+| `list_directory(path)` | `IoNames`; sorted bytewise entry names |
+| `remove_path(path)` | `IoStatus`; one file, link, or empty directory, never recursive |
+| `current_directory()` | `IoText`; the kernel's working directory |
+
+`tests/std_io.pcy` exercises text, line, and byte writes and reads, line
+splitting, missing paths, directory creation and listing, sizes, the current
+directory, failure paths, and cleanup. It runs through the reference C
+pipeline, the fully Percy-written pipeline
+(`TestPercyLoaderStandardIoFullPipeline`, three modules including
+`std/string.pcy`), and the native backend via `tests/native/stdio.pcy`.
+
+### 20.16 Standard library: `std/map.pcy`
+
+`std/map.pcy` provides string-keyed map helpers. Percy has no generics, so the
+int and string value families are named separately and follow identical rules.
+
+| Function | Result |
+| --- | --- |
+| `get_or_int(values, key, fallback)` | value at `key`, or `fallback` when absent |
+| `get_or_string(values, key, fallback)` | value at `key`, or `fallback` when absent |
+| `keys_int(values)` / `keys_string(values)` | `string[]`; **unspecified order** |
+| `sorted_keys_int(values)` / `sorted_keys_string(values)` | `string[]`; bytewise ascending |
+| `values_int(values)` / `values_string(values)` | values in the same unspecified order as `keys_*` |
+| `merge_int(left, right)` / `merge_string(left, right)` | fresh map with `left`, then `right`; `right` wins on a shared key |
+| `copy_int(values)` / `copy_string(values)` | fresh map with the same entries |
+
+The `keys_*` and `values_*` order is the map's iteration order and is
+deliberately unspecified; the `sorted_keys_*` helpers sort bytewise using a
+local comparison, so sorting does not depend on language-level string
+ordering. `merge_*` and `copy_*` allocate fresh maps, so mutating a result
+never changes an input. An empty map yields empty arrays, and `get_or_*`
+distinguishes a present zero value from an absent key.
+
+`tests/std_map.pcy` covers present and absent lookups (including a zero value
+and an empty-string key), unsorted lengths, sorted key/value display, empty
+maps, merge precedence, copy independence, and the string family. It runs
+through the reference C pipeline, the fully Percy-written pipeline
+(`TestPercyLoaderStandardMapFullPipeline`, two modules), and the native
+backend via `tests/native/stdmap.pcy`.
 
 ---
 
@@ -2149,16 +2490,35 @@ This section records the implemented dynamic-array semantics. It is
 - The element type may itself be an array type written with `[]`, so
   `new int[][3]` creates an array of three `int[]` elements; each element starts
   as a null reference and must be assigned before use.
+- `new Element[] { value, ... }` is an **array literal**. Its element type is the
+  type before the braces, which must itself be written with at least one `[]`
+  suffix; its length is the number of listed values, and every value must have
+  exactly that element type. Values are evaluated once, left to right, and copied
+  into a fresh array, so later mutation of the array does not affect the source
+  values. `new int[] { }` is a valid empty literal.
+- The two forms are distinct: `new int[3]` allocates three zero elements, while
+  `new int[] { 1, 2, 3 }` copies three listed elements. `new int[]` without a
+  following `{` or `[` is incomplete.
 - A negative length at runtime is a fatal runtime error (Section 21.7).
-- Every element is zero-initialized (Section 21.9).
+- Every element of `new Element[length]` is zero-initialized (Section 21.9).
 
-### 21.4 Indexing and assignment
+### 21.4 Indexing, assignment, and slices
 
 - `array[index]` reads the element at `index`. The index expression must be
   `int`, and the result has the array's element type.
+- `array[start..end]` copies the half-open element range `[start, end)` into a
+  fresh array of the same element type. Both bounds must be `int`, the array and
+  both bounds are each evaluated exactly once, and the range must satisfy
+  `0 <= start <= end <= length`. Any other range is a fatal runtime error
+  (`array slice range is out of range`), and a null array reference is a fatal
+  error (`array slice on a null array reference`). An empty range such as
+  `array[2..2]` is valid and yields a fresh empty array. The copy is independent:
+  mutating either array leaves the other unchanged. Slicing a string is
+  **deferred**; `substring` is the string operation.
 - An indexed element is an l-value. `array[index] = value`,
   `array[index] += value`, `array[index] -= value`, `array[index]++`, and
   `array[index]--` are all allowed when the element type supports the operation.
+  A slice expression is not an l-value.
 - The array expression and the index expression are each evaluated exactly once,
   including for compound assignment and increment, because element access is
   compiled to a single C l-value.
@@ -2259,11 +2619,12 @@ The following are **not** implemented in this revision and must not be assumed:
 
 1. All array types share the C representation `pcy_array *`; element types are
    enforced by the checker.
-2. Array creation uses the `new` keyword: `new Element[length]`. This avoids the
-   ambiguity between creating an array of a named type and indexing a variable
-   of the same name.
+2. Array creation uses the `new` keyword: `new Element[length]`, and an array
+   literal uses `new Element[] { ... }`. This avoids the ambiguity between
+   creating an array of a named type and indexing a variable of the same name.
 3. `length` is a built-in function, not a method or an operator.
-4. Elements are zero-initialized by the collector.
+4. Elements are zero-initialized by the collector; an array literal copies its
+   listed values into a fresh, exactly sized array instead.
 5. Element access is bounds-checked at runtime; an out-of-range index is a fatal
    error rather than undefined behavior.
 6. Arrays are references with pointer-copy assignment.
@@ -2272,6 +2633,9 @@ The following are **not** implemented in this revision and must not be assumed:
    revision.
 9. Element access compiles to a single C l-value, so compound assignment and
    increment evaluate the array and index exactly once.
+10. A slice `array[start..end]` is lowered by the parser to the compiler-only
+    `$array_slice` builtin; the lexer cannot spell that name, so user code cannot
+    call or shadow it. Slices copy into a fresh array and are not l-values.
 
 ---
 
@@ -2409,6 +2773,57 @@ file metadata beyond the operations above are **not** implemented.
   inside the directory the compilation was started from.
 - Resolution does not depend on the current working directory, only on the root
   file's location.
+
+#### Standard-library imports
+
+- A path that begins with the component `std/` is a **standard-library import**.
+  It is resolved against the **standard-library root**, not the importing file's
+  directory, and it is exempt from the program's resolution-root rule. It must
+  still stay inside the standard-library root: `std/../outside.pcy` is rejected
+  with `import resolves outside the standard library root <path>`.
+- The standard-library root is discovered once per compilation, in this order:
+  1. `PERCY_STD_ROOT`, when set and non-empty after trimming ASCII whitespace;
+     it must name a directory or the import fails with
+     `standard library root <path> is not a directory`;
+  2. the nearest `std` directory at or above the root source file's directory;
+  3. `std`, `../lib/percy/std`, then `../share/percy/std` beside the compiler
+     executable;
+  4. `$HOME/.local/lib/percy/std`, then `$HOME/.local/share/percy/std`.
+  If none exists, a standard-library import fails with
+  `standard library root not found; set PERCY_STD_ROOT or install std beside
+  the compiler`.
+- Relative imports inside a standard-library module resolve against that
+  module's directory and must stay inside the standard-library root. A
+  standard-library module may import another module with the `std/` form.
+- The canonical path of a standard-library module is its real file path, so a
+  module is still loaded at most once and participates in cycles exactly like
+  any other module. Diagnostics name that canonical path.
+- Discovery is lazy: a program with no `std/` import never looks for a standard
+  library and is unaffected by a missing one.
+
+#### Package imports
+
+- A path that begins with the component `pkg/` is a **package import** resolved
+  through the current project's `vendor/` tree. The project root is the nearest
+  directory at or above the root source's directory that contains a
+  `purr.toml`.
+- `pkg/<name>` loads `vendor/<name>/src/lib.pcy`. `pkg/<name>/<relative>` loads
+  `vendor/<name>/src/<relative>`, which allows a package to expose more than its
+  library root. `<name>` follows the manifest package-name rule.
+- The package directory `vendor/<name>` is the module's containment root:
+  relative imports inside a package must stay inside that package. A `pkg/`
+  import may name another vendored package, and may be used from any module.
+- `pkg/../...`, an empty name, or any path that cleans outside
+  `vendor/<name>` is rejected. A missing `purr.toml`, a missing `vendor`
+  directory, or a missing package file is a loader error naming the resolved
+  path.
+- Package imports load the real vendored files, so module deduplication, import
+  cycles, visibility, name mangling, and diagnostics behave exactly like
+  ordinary source modules.
+- Resolving a package import does not itself read `purr.lock`; project
+  `build`/`run` enforce the lockfile precondition before compiling when the
+  manifest declares dependencies.
+
 - A module is loaded at most once, keyed by its canonical path, so importing the
   same file through different relative paths loads it once.
 
@@ -2472,7 +2887,9 @@ The following are **not** implemented and must not be assumed:
 
 1. A file is a module; a module is identified by its canonical path.
 2. Import syntax is `import "relative/path";`, resolved relative to the
-   importing file and restricted to the root source's directory.
+   importing file and restricted to the root source's directory. A `std/` path
+   is instead resolved against the standard-library root described in
+   Section 22.4.
 3. Imports are transitive: public declarations form one shared namespace.
 4. Default visibility is private; `public` exports a declaration.
 5. Import cycles are allowed.
@@ -2750,11 +3167,26 @@ int total = counts["total"];   // fatal when "total" is absent
   read-modify-writes, so they require the key to be present, just like a read.
 - The map expression and the key expression are each evaluated exactly once.
 
-### 24.5 Membership and length
+### 24.5 Membership, length, and removal
 
 - `has(map, key) -> bool` reports whether the key is present. It never fails for
   an absent key.
 - `length(map) -> int` returns the number of entries.
+- `remove(map, key) -> bool` deletes the entry when the key is present and
+  returns `true`; when the key is absent it changes nothing and returns `false`.
+  Removing the only entry leaves an empty map of length 0, and a later `has`
+  reports false for the removed key. The remaining entries keep their values and
+  remain reachable; iteration order is not specified. Removing from a null map
+  reference is a fatal runtime error with the text
+  `remove on a null map reference`.
+- `for (string key in map)` iterates over the map's keys. The collection is
+  evaluated once, and the keys are a snapshot: entries added or removed during
+  the loop do not change the keys the loop visits. Iteration order is **not
+  specified**. The loop variable is the map's key type, which is currently
+  `string`. Reading `map[key]` inside the loop uses the ordinary missing-key
+  rule, so a key removed earlier in the same loop is a fatal runtime error if
+  read. Iterating a null map reference is a fatal error with the text
+  `map iteration on a null map reference`.
 
 ### 24.6 Keys and equality
 
@@ -2779,11 +3211,12 @@ map, and a map stored in a struct field or array element is shared the same way.
 - A map is a C `pcy_map` value: an entry count, a capacity, a value size, and
   garbage-collected arrays of keys, hashes, and value bytes.
 - The runtime uses **open addressing with linear probing** over a power-of-two
-  table. Keys are hashed with FNV-1a over their bytes. Entries are never removed,
-  so the first empty slot proves a key is absent.
+  table. Keys are hashed with FNV-1a over their bytes. Removal rebuilds the same
+  table from its surviving entries, so the first empty slot still proves a key
+  is absent and no tombstone state exists.
 - The table grows when inserting one more entry would exceed a three-quarters
   load factor, doubling its capacity and rehashing every existing entry, so no
-  entry is lost.
+  entry is lost. Removal does not shrink the table.
 - Values are stored inline as exactly `value_size` bytes each, where the size is
   the value type's C size. The compiler passes `sizeof(ValueCType)`, so no
   unsafe type punning is used and pointer-containing values (strings, structs,
@@ -2797,15 +3230,13 @@ map, and a map stored in a struct field or array element is shared the same way.
 
 The following are **not** implemented and must not be assumed:
 
-- Iteration over a map's entries or keys.
-- Removing entries, clearing a map, or copying a map.
+- Clearing a map, or copying a map.
 - Non-string keys.
 - Ordered iteration, stable ordering, or any ordering guarantee.
 - Optional or result types, and therefore recoverable missing-key handling.
 - Map equality, hashing, or printing.
-- Any performance guarantee beyond the implemented hashing scheme: the
-  implementation has no deletion and no tombstones, and no benchmark establishes
-  a bound.
+- Any performance guarantee beyond the implemented hashing scheme, and no
+  benchmark establishes a bound.
 
 ### 24.10 Provisional decisions recorded
 
@@ -2819,8 +3250,13 @@ The following are **not** implemented and must not be assumed:
    without type punning.
 7. Keys are retained by reference; the byte contents are never copied and never
    mutated.
-8. Growth doubles capacity and rehashes all entries; there is no shrinking and
-   no removal.
+8. Growth doubles capacity and rehashes all entries; there is no shrinking.
+9. `remove(map, key)` rebuilds the table from its surviving entries and returns
+   whether it deleted one. It preserves entry values and leaves capacity
+   unchanged; iteration order remains unspecified.
+10. Map iteration visits a snapshot of keys through `for (string key in map)`.
+    The key order is unspecified, keys are retained rather than copied, and
+    adding or removing entries during the loop does not change the visited set.
 
 ---
 
@@ -3354,8 +3790,10 @@ space helper and terminated by the newline helper, which has type void and is th
 built-in's own type; `length` becomes the array, map, or string length helper
 chosen by the argument's type; `push` becomes the append helper with the value
 materialized as a compound literal of the array's C element type, so the helper
-receives a stable address and copies it; and `has`, `substring`, `read_file`,
-`argv`, and `exit` are one runtime call each. Every prelude built-in is a call to its
+receives a stable address and copies it; and `has`, `remove`, `substring`,
+`read_file`, `argv`, and `exit` are one runtime call each. The parser's
+`$iter_items` call renders as its argument for an array and as the map-keys
+helper for a map. Every prelude built-in is a call to its
 non-static generated helper, which builds the result union from the runtime's
 success flag and payload or message. Arguments
 are rendered left to right and the first failure among them stops the call, so a call
@@ -3369,7 +3807,10 @@ tag constant and a payload-less union variant renders as a call to its construct
 **Struct and variant literals** render as calls to the generated constructors, with
 their values reordered into field declaration order, which is also the order their
 string literals are pooled in. **Array creation** renders as a runtime allocation
-whose element size is the element type's C size, and **map creation** as an empty map
+whose element size is the element type's C size, and an array literal as one
+runtime call carrying a C compound literal of its values, which the runtime copies
+into a fresh array. An array slice is one runtime call that copies the requested
+range into a fresh array. **Map creation** as an empty map
 whose values are stored inline at the value type's size. **Indexing** renders as a
 runtime accessor: a string index yields a byte value, and an array or map index
 dereferences the accessor's pointer, which is a C l-value, so a target and index are
@@ -3653,6 +4094,506 @@ The sidecar intentionally differs from the Go CLI in four tool-behavior details:
 The compiler is executed through a fixed `/bin/sh` `cd` plus `exec` wrapper so
 its working directory matches Go's build-tree `command.Dir`; the compiler
 argument vector is unchanged. These differences do not change the language.
+
+### 29.2 `purr test`
+
+`purr test [--native] [--list] [pattern]...` runs a project's tests with the
+native backend. It requires a `purr.toml` in the current directory and accepts
+both binary and library projects; the library project's own entry point is
+irrelevant because each test is a standalone program.
+
+- Tests are the top-level `.pcy` files in `tests/`, run in bytewise filename
+  order. Subdirectories are not searched, and a non-`.pcy` entry is ignored.
+  A project without a `tests` directory prints `no tests found` and exits 0.
+- Positional patterns select by file name. A pattern without `*` or `?` is a
+  substring test; one containing either character is a glob over the whole
+  name (`*` any run, `?` any single byte). Several include patterns are an OR;
+  a pattern with a leading `!` excludes matches instead, and exclusions win.
+  No include patterns selects everything. `--list` prints the selected names
+  one per line without compiling, or `no tests found` when the selection is
+  empty, and exits 0.
+- A test whose source contains a line comment whose text starts with
+  `purr:skip` is skipped: the rest of that line, trimmed, is its reason. The
+  marker is recognized only as `// purr:skip`, `// purr:skip <reason>`, or with
+  a tab separator; a skipped test is never compiled or run. `--list` appends
+  ` (skip)` or ` (skip: <reason>)` to its name, and a run prints
+  `skip  <file>` with the reason in parentheses.
+- Each non-skipped test is an ordinary Percy program with a
+  zero-parameter, void-returning `main`. It is compiled with the in-process
+  native backend into a private `purr-test` temporary directory, run with
+  `/dev/null` stdin and captured stdout/stderr, and counted as passed exactly
+  when it exits with status 0.
+- The report is on standard output. A passing test prints `ok    <file>`; its
+  captured output is discarded. A failing test prints `FAIL  <file> (status
+  <n>)`, followed by `stdout:` and `stderr:` sections when the test wrote
+  either. A compile failure prints `FAIL  <file> (build)` and the compiler
+  diagnostics. A launch failure uses `(run)`.
+- The command ends with
+  `<n> test(s): <passed> passed, <failed> failed, <skipped> skipped` and a
+  final `ok` or `FAILED` verdict. It exits 0 when no test failed, even when
+  tests were skipped, and 1 otherwise. `-h`/`--help` prints the dedicated help
+  text; an unknown option or a bare `!` is a usage error with exit 2.
+- Every executable and the private directory are removed before returning.
+  Cleanup failures are reported as non-fatal `note: could not remove ...`
+  lines on standard error, as are build warnings.
+- Test files are ordinary modules rooted at `tests/`, so their imports obey the
+  normal resolution-root rule: they can import other files under `tests/` and
+  standard-library modules, but a test cannot currently reach `../src/lib.pcy`.
+  A project-wide resolution root for tooling is deferred.
+
+`std/test.pcy` is the assertion helper for these programs. It is MIT-licensed
+and provides `assert(condition, message)`, `assert_equal_int(actual, expected,
+message)`, `assert_equal_string(...)`, `assert_equal_bool(...)`, and
+`fail(message)`. A failed assertion writes `assertion failed: <message>` (and
+the expected/actual values for the typed helpers) to standard error and exits
+with status 1.
+
+### 29.3 `purr fmt`
+
+`purr fmt <path>... [--check]` formats one or more paths in place. A file is
+formatted as given, regardless of extension; a directory contributes every
+`.pcy` file beneath it in sorted depth-first order. Symbolic links are not
+followed, so a walk cannot cycle. The source is first validated with the
+Percy-written lexer and parser; an invalid file is reported and left
+byte-for-byte unchanged. Formatting itself is token based, so line comments
+survive even though they are absent from the AST.
+
+The canonical shape is:
+
+- four spaces per indentation level, with braces always opening an indented
+  line and closing on their own line;
+- one statement or declaration per line, except that semicolons in a `for`
+  header stay on one line;
+- one space around binary operators and assignment, no space inside `(`,
+  `[`, `]`, or `)`, no space before `,` or `;`, and one space after a comma
+  that stays on a line;
+- a comma at statement level (enum cases, struct-literal fields, multi-line
+  array literals) ends its line;
+- `if (`/`while (`/`for (`/`match (` keep the language's space before `(`,
+  while calls and declarations do not;
+- at most one blank line is kept between constructs, trailing spaces are
+  removed, and the file ends with exactly one newline;
+- `//` comments are emitted as whole lines at the current indentation. A
+  trailing comment that shared a line with code is moved to the following
+  line.
+
+Array and struct literals are expanded vertically rather than wrapped or kept
+inline, and long expressions are not line-wrapped. The formatter is
+idempotent: formatting canonical text again produces identical bytes.
+
+Without `--check`, each selected file is rewritten only when the result
+differs from the input, and success is silent. With `--check`, nothing is
+written: each file that would change is printed on its own line and the
+command exits 1 when any file differs, or exits 0 silently when every file is
+canonical. Paths are processed in argument order; a directory with no `.pcy`
+files contributes nothing and is a success. A missing input path, an
+unreadable file, a parse error, or a write error reports a diagnostic and
+exits 1. `-h`/`--help` prints the dedicated help text; an unknown option or no
+path is a usage error with exit 2.
+
+Line wrapping, atomic replacement, and a `.pcy`-only filter for directly named
+files remain **deferred**.
+
+### 29.4 `purr.toml`
+
+The project manifest is a strict, line-oriented subset of TOML. The parser is
+`purr/manifest.pcy`; its original API, `parse_manifest(text)`, returns the
+package name and version, and the additive `parse_full_manifest(text)` also
+returns the `[dependencies]` entries in file order.
+
+The accepted shape is:
+
+```toml
+[package]
+name = "demo"
+version = "1.0.0"
+
+[dependencies]
+serde = "1.2.3"
+utility = "0.1.0"
+```
+
+- `[package]` must be the first table, exactly once, and must contain exactly
+  one `name` and one `version` key. The package name follows the project-name
+  rule: 1–64 bytes, starts with a lowercase letter, contains only lowercase
+  letters, digits, `_`, and `-`, and does not end in `-` or `_`.
+- A version is exactly `MAJOR.MINOR.PATCH`, each part one to nine decimal digits
+  without a leading zero.
+- `[dependencies]` is optional and may appear at most once after `[package]`.
+  Each entry is `name = "<range>"`; the name follows the package-name rule, and
+  ranges keep file order. A duplicate name is an error.
+- A dependency range is one of: an exact `MAJOR.MINOR.PATCH`; `^1.2.3` (caret:
+  compatible major, or compatible minor below 1.0); `~1.2.3` (patch-compatible
+  within the minor); `=`, `>`, `>=`, `<`, or `<=` followed by a version; `*`;
+  or several such comparators separated by spaces, all of which must hold.
+  Version parts have the same one-to-nine-digit, no-leading-zero rule as a
+  package version.
+- Blank lines and `#` comments are accepted. Values are double-quoted strings
+  with the escapes described in Section 6.3. Leading whitespace before a table
+  header or key is rejected.
+- Any other table or key is an error with a `purr.toml:<line>:<column>:`
+  position. A manifest without `[package]`, or with a missing `name` or
+  `version`, is an error.
+- `parse_manifest` accepts a manifest containing `[dependencies]` and validates
+  it; `[dependencies]` does not change its `(name, version)` result. The
+  dependency list is additive so existing `build`, `run`, `new`, and `test`
+  callers keep working.
+
+Dependency resolution, lockfiles, fetching, and installation are described in
+Sections 29.5 and 29.6.
+
+### 29.5 `purr lock`
+
+`purr lock [--check]` resolves dependencies from a local vendor store and writes
+a deterministic `purr.lock`. The format is versioned:
+
+```toml
+lock_version = 2
+
+[package]
+name = "demo"
+version = "1.0.0"
+
+[[package]]
+name = "alpha"
+version = "0.1.0"
+
+[[package]]
+name = "zeta"
+version = "9.9.9"
+```
+
+Resolution is local and offline:
+
+- A dependency `name = "version"` must be vendored at
+  `vendor/<name>/purr.toml`. That manifest's `[package]` name must equal
+  `<name>` and its version must equal the requested version, or resolution
+  fails with a diagnostic naming both sides.
+- The vendored manifest's own `[dependencies]` are resolved recursively, so the
+  lockfile contains direct and transitive packages. A package reached through
+  several paths is recorded once when every path requests the same version; two
+  different versions for one name are a conflict.
+- Dependency cycles are rejected with the path, for example
+  `dependency cycle: a -> b -> a`.
+- All `[[package]]` entries are sorted bytewise by name, so the file is stable
+  regardless of manifest or traversal order. The root package stays in
+  `[package]` and is not repeated.
+- Without `--check`, the command writes `purr.lock` and prints
+  `locked <n> packages`.
+- With `--check`, nothing is written. A missing or different lockfile prints
+  `purr lock: purr.lock is out of date` and exits 1; an up-to-date file exits 0
+  silently.
+- A manifest read or parse error is reported as
+  `purr lock: purr.toml:<line>:<column>: ...` and exits 1. `-h`/`--help` prints
+  the dedicated help text; an unknown argument is a usage error with exit 2.
+
+The vendor store is populated by `purr install` (Section 29.6). Fetching from a
+registry and publication are described in Sections 29.7 and 29.8; integrity
+hashes beyond `CHECKSUM` remain deferred.
+
+### 29.6 `purr install`
+
+`purr install [--check]` copies verified dependency packages from a local source
+store into `vendor/`, then writes `purr.lock`.
+
+- The source store is `PERCY_PACKAGE_SOURCE` when set and non-empty, otherwise
+  `packages/` in the current project. A versioned package lives at
+  `<source>/<name>/<version>/purr.toml`; a single-version package may also live
+  at `<source>/<name>/purr.toml`, as `vendor/` does.
+- Resolution selects the highest available version satisfying every range
+  discovered for a package, then repeats until the selection is stable. A
+  package reached by several paths must share one version; incompatible ranges
+  fail with `no version of <name> satisfies the requested ranges`. Cycles are
+  rejected.
+- Each source package must contain a `CHECKSUM` file with eight lowercase hex
+  digits. The digest is FNV-1a 32-bit over every regular file under the package
+  root except `CHECKSUM`, in bytewise relative-path order: for each file, the
+  relative path bytes, a NUL, the file bytes, and a NUL. Symlinks are rejected.
+- Resolution against the source is transitive, exact in the selected version,
+  and range-aware, with the diamond, conflict, and cycle rules described above.
+- A package is installed by copying its tree into `vendor/<name>`, omitting
+  `CHECKSUM`. An existing vendor package is skipped only when its recomputed
+  digest matches; a mismatched vendor tree is removed and replaced, because
+  `vendor/` is managed by the tool. A failed copy removes the partial target.
+- On success the command writes `purr.lock` from the resolved set and prints
+  `installed <n> packages`, or `up to date` when every package already matched.
+- `--check` writes nothing: it verifies that every resolved package is present
+  in `vendor/` with the source digest, and exits 1 after the first mismatch.
+- `-h`/`--help` prints the dedicated help text; an unknown argument is a usage
+  error with exit 2.
+
+Project `build` and `run` now **consume** the lockfile: when `purr.toml`
+declares dependencies, the manifest must have an up-to-date `purr.lock` and every
+resolved package must still resolve from `vendor/`. A missing lockfile fails
+with `purr.lock is missing; run purr lock`; a stale one fails with
+`purr.lock is out of date; run purr lock`. Projects without dependencies are
+unaffected.
+
+Programs use installed dependencies with package imports:
+`import "pkg/<name>";` loads `vendor/<name>/src/lib.pcy`, and
+`import "pkg/<name>/<relative>";` loads `vendor/<name>/src/<relative>`.
+Cross-package imports and relative imports inside a package are supported
+(Section 22.4).
+
+Fetching is described in Section 29.7 and publication in Section 29.8.
+
+### 29.7 `purr fetch`
+
+`purr fetch [--check]` resolves the project's ranges against a local registry
+index and copies the selected versions into the package cache used by
+`purr install`.
+
+- The registry is `PERCY_REGISTRY` when set and non-empty, otherwise
+  `registry/` in the current project. Its layout is the versioned source layout:
+  `<registry>/<name>/<version>/purr.toml`, package files, and `CHECKSUM`.
+- Resolution selects the highest version satisfying every range, exactly as
+  `purr install` does against a source store. The registry is read-only.
+- Each selected package is verified with its `CHECKSUM`, then copied to
+  `PERCY_PACKAGE_SOURCE` (default `packages/`) at
+  `<source>/<name>/<version>/`. The cache copy omits the registry's `CHECKSUM`
+  and writes a fresh `CHECKSUM` containing the verified digest, so
+  `purr install` can verify the cache independently.
+- An existing cache entry is skipped only when its digest matches; a mismatched
+  entry is removed and replaced. A failed copy removes the partial target.
+- Success prints `fetched <n> packages`, or `up to date` when every package was
+  already cached.
+- `--check` writes nothing: it verifies that every resolved package is cached
+  with the registry digest and a matching `CHECKSUM`, and exits 1 on the first
+  mismatch.
+- `-h`/`--help` prints the dedicated help text; an unknown argument is a usage
+  error with exit 2.
+
+This is an offline registry flow: the “index” is the registry directory tree and
+the “archive” is the package directory.
+
+When `PERCY_REGISTRY` starts with `http://`, the same command runs against a
+network registry (Section 29.8). `https://` reports that TLS transport is not
+implemented. The HTTP flow reads `GET <registry>/index`, a text list of
+`<name> <version>` lines, ignores blank lines and lines starting with `#`,
+downloads each package as a text bundle with `GET
+<registry>/package/<name>/<version>`, verifies the bundle's declared
+name/version and its bundled `CHECKSUM`, then extracts it into the cache and
+re-verifies the extracted tree. `--check` remains non-writing.
+
+### 29.8 `purr publish` and the HTTP registry
+
+`purr publish <name> <version>` uploads one local package version to the
+registry at `PERCY_REGISTRY` (`http://` only) with the bearer token from
+`PERCY_REGISTRY_TOKEN`.
+
+- The local package is `<PERCY_PACKAGE_SOURCE>/<name>/<version>` (source store
+  default `packages/`). Its `purr.toml` must declare exactly `<name>` and
+  `<version>`; the manifest is parsed with the full manifest rules.
+- The directory is encoded as a text bundle and sent with
+  `PUT <registry>/package/<name>/<version>` and headers `Authorization: Bearer
+  <token>` and `Content-Type: application/vnd.percy.bundle`.
+- A missing registry URL, a non-`http://` URL, or a missing token is an error
+  with exit 1 before any upload. A `401` or `403` response reports
+  `purr publish: registry rejected the token`; any other non-2xx response
+  reports the status and the response body. Success prints
+  `published <name> <version>` and exits 0.
+- `-h`/`--help` prints the dedicated help text; a malformed argument list is a
+  usage error with exit 2.
+
+A **bundle** is a deterministic text encoding of one package directory:
+
+```text
+purr-bundle=1
+name=<name>
+version=<version>
+file=<relative/path>
+length=<byte length>
+data=<lowercase hex of the file bytes>
+...
+```
+
+`file` records are ordered by the directory walk, which `try_list_directory`
+returns sorted. Paths are relative and slash-separated; empty, absolute,
+`.` and `..` components are rejected. File bytes are hex-encoded so the bundle
+is NUL-free text. Parsing validates the header, the name and version, each
+path, decimal length, hex data, and that the decoded length matches the
+declared length; a violation is reported as `bundle:<line>: <reason>`. Bundles
+are source-only: a file containing NUL cannot be represented.
+
+The registry is intentionally simple: `GET /index` lists packages, `GET
+/PUT /package/<name>/<version>` read and write bundles, and a bearer token
+guards writes. The `purr` tool does not ship a registry server; running one is
+outside this slice. HTTPS, redirects, chunked request bodies, streaming, and
+authentication beyond the bearer token are **deferred**.
+
+### 29.9 `purr doc`
+
+`purr doc` lexes and parses sources with the Percy-written lexer and parser
+and generates Markdown for their **public** declarations. Private and default
+declarations are omitted. Sections are emitted in the fixed order
+**Functions**, **Structs**, **Enums**, **Unions**, with declarations in source
+order.
+
+There are two modes:
+
+- `purr doc <file.pcy>` with no `-o` prints one module to standard output.
+  The title is the file's base name.
+- `purr doc <path> [-o <output-dir>]` treats `path` as a project. A directory
+  contributes every `.pcy` file beneath it, recursively, in sorted depth-first
+  order; symbolic links are skipped. A file contributes one module. The title
+  of each module is its path relative to the target (or its base name for a
+  file target). Without `-o`, a directory writes into `<path>/docs`; `-o`
+  (or `--output`) selects another output directory and is required to write a
+  file target to disk.
+- The output mirrors source-relative paths with `.md` in place of `.pcy`
+  (`src/util/text.pcy` becomes `src/util/text.md`). `<output>/index.md` lists
+  every module:
+  `# Documentation`, a blank line, then one `- [<relative>](<markdown>)` link
+  per module in the same sorted order. Missing output directories, including
+  parents, are created.
+- Success prints `documented <n> module(s)`. An empty selection prints
+  `no sources found` and exits 0 without creating the output directory.
+
+Each declaration becomes a `###` heading, an optional description, and a
+fenced `percy` block:
+
+- Functions render one signature line without the body:
+  `public fn name(Type name, ...) -> Return`.
+- Structs render braces and one `type name;` field per line.
+- Enums render one case per line with commas between cases.
+- Unions render one variant per line; a variant with fields uses
+  `Variant { type name; ... }`.
+- Array types render as `Element[]`; map types as `map[Key]Value`.
+
+A description is the contiguous run of `//` lines immediately above the
+declaration (the `public` line), in source order, with the leading `//` and one
+following space removed. A blank line between a comment and the declaration
+breaks the association. Comments elsewhere are not documentation.
+
+Output is deterministic. Standard-output mode ends with exactly one newline,
+which `print` adds; written files end with exactly one newline. A module with
+no public declarations prints the title and `No public declarations.` Errors
+use the command's own prefix:
+
+- a syntax error prints `purr doc: <file>:<line>:<column>: <message>` and
+  exits 1;
+- an unreadable input or output path prints `purr doc: <message>` and exits 1;
+- a missing input path prints `purr doc: <path>: no such file or directory`
+  and exits 1;
+- `-h`/`--help` prints the dedicated help text and exits 0;
+- an unknown option, no input, more than one input, or `-o` without a value is
+  a usage error with exit 2.
+
+HTML output, cross-references, private or per-member documentation, `///`
+doc syntax, and Markdown escaping beyond the plain text above are
+**deferred**.
+
+### 29.10 `purr` diagnostics
+
+The Percy-written `purr build` and `purr run` render loader and checker
+errors as a position header followed by a source excerpt:
+
+```text
+checker.pcy:2:17: undefined name "missing"
+  |
+2 |     int value = missing;
+  |                 ^
+  = note: the name is not visible at this point
+  = help: declare it before use, or mark the other module's declaration public
+```
+
+- The first line keeps the Go reference's `<file>:<line>:<column>: <message>`
+  header so scripts and the frozen Go pipeline agree on positions.
+- The excerpt prints the one source line, a gutter sized to the line number,
+  and an underline of the error's span (`^` repeated for the span length,
+  clamped to the line).
+- The checker now carries an optional suggestion and an optional related
+  span in addition to the position. An undefined identifier or function
+  suggests the closest visible name within a small edit distance (two edits,
+  or one for names shorter than four bytes); ties break bytewise, so the
+  answer never depends on map iteration order. The help line then reads
+  `replace the highlighted span with "<name>"` and the underline covers the
+  whole identifier.
+- A duplicate top-level function or type carries a related span for its
+  earlier declaration. The renderer appends a second excerpt with its own
+  underline and `previous declaration of "<name>"` note.
+- Other errors keep kind-level static notes and advice. Checker errors carry
+  the note/help pairs; lexer, parser, and loader errors carry no advice.
+  Suggestions are advice and replacement text, not automated edits.
+- The renderer reads the offending file from disk. If it cannot be read, the
+  line is past the end, or there is no position, only the header is printed.
+  A trailing CR is removed from the excerpt; tabs count as one byte when
+  positioning the caret.
+- Native-backend lowering failures that carry a `file:line:column: message`
+  header are recognized and rendered the same way. A missing entry point adds
+  a note and a `fn main()` suggestion; an unsupported-construct lowering
+  message adds a note and rewrite advice; other lowering failures show the
+  header and excerpt without invented advice.
+- Scene validation, selection, and assembly failures happen after checking
+  and carry no source position. They render as
+  `native backend error during <stage>: <message>` followed by a note that the
+  program passed checking and a help line asking for a report.
+- Errors raised before a source tree exists (missing or unreadable files,
+  invalid output paths) keep their existing single-line text.
+
+The Go CLI remains frozen at the one-line form; the richer block belongs to
+the Percy toolchain. Automated fixes, multi-span diagnostics, and
+cross-reference notes are **deferred**.
+
+### 29.11 `purr self` and the installer
+
+`purr self build [--output <path>]` compiles `purr.pcy` from the current
+checkout with the running native compiler. The default output is `purr.self`.
+
+`purr self install [--prefix <path>]`:
+
+- requires `purr.pcy` and `selfhost/` in the current checkout;
+- chooses the prefix from `--prefix`, then `PERCY_PREFIX`, then `$HOME/.local`;
+- builds the native toolchain directly to `<prefix>/bin/purr`;
+- copies `std/*` into `<prefix>/lib/percy/std`;
+- runs the installed binary to rebuild `purr.pcy` once as a bootstrap check,
+  and fails if that rebuild does not succeed;
+- prints the installed binary and standard-library paths.
+
+`tools/install.sh` is the one-line installer wrapper. If `PURR_BOOTSTRAP` or
+`purr` on `PATH` names an existing compiler it is used directly. Otherwise the
+wrapper compiles the checked-in C seed with `CC` and uses that seed as the
+bootstrap. It refuses to run outside a checkout, then executes
+`purr self install`. After that step every rebuild and install is performed by
+the Percy-native compiler; Go is not used.
+
+The checked-in seed is `bootstrap/purr_seed.c`, generated from `purr.pcy` by the
+Percy-written compiler and byte-identical to the Go reference's generated C.
+`bootstrap/seed.toml` is its versioned index entry:
+
+```toml
+seed_version=1
+file=purr_seed.c
+sha256=<64 lowercase hex digits>
+```
+
+`purr self update --index <path>` verifies a local seed index: it parses
+`seed.toml`, checks the artifact's SHA-256 with the pure-Percy
+`std/sha256.pcy`, and writes the seed and manifest into the checkout's
+`bootstrap/` directory. `file://` and `http://` indexes are accepted; HTTP
+indexes are fetched with `std/http.pcy` and the artifact URL is resolved
+relative to the index directory. `https://` reports that TLS is not
+implemented. An unchanged seed prints `seed up to date`.
+
+`tools/build_seed.sh` compiles the seed once together with the MIT C runtime and
+Boehm GC. `tools/update_seed.sh` is the shell equivalent for the installer and
+uses `sha256sum`; setting `PERCY_SEED_INDEX` makes `tools/install.sh` update the
+local seed before bootstrapping. `TestBootstrapSeedMatchesSource` fails if the
+seed drifts from the compiler source, `TestBootstrapSeedManifest` checks the
+index entry, `TestPurrPcySelfUpdate` covers local updates and bad checksums, and
+`TestBootstrapSeedBuildsToolchain` compiles and runs the seed. The seed is a
+bootstrap artifact only; no user program and no later build depends on C.
+
+Regenerate the seed after changing the compiler or toolchain sources:
+
+```sh
+/tmp/purr-bootstrap build selfhost/driver.pcy -o /tmp/driver-c
+/tmp/driver-c "$PWD/purr.pcy" > bootstrap/purr_seed.c
+hash=$(sha256sum bootstrap/purr_seed.c | cut -d' ' -f1)
+printf 'seed_version=1\nfile=purr_seed.c\nsha256=%s\n' "$hash" > bootstrap/seed.toml
+```
+
+A downloadable seed registry and the network update protocol are **deferred**.
 
 ---
 
@@ -4300,8 +5241,9 @@ its type:
   offset, and loads through the field's shape: int/enum, byte, normalized
   bool, float through `BitsFloat`, or an eight-byte reference.
 - A member assignment uses the same single receiver evaluation; `=` stores,
-  and `+=`/`-=` load, fold an int or float, and store back. Field assignment
-  on other shapes fails with its message.
+  `+=` appends for a string field through the runtime's string concatenation,
+  and `+=`/`-=` fold an int or float; the folded value is stored back. Field
+  assignment on other shapes fails with its message.
 - Field access on a null struct reference is not checked, matching the C
   pipeline's documented deferred behavior.
 
@@ -4347,7 +5289,7 @@ writer and a newline wrapper: `$print_string_raw`/`$print`,
 preserving the existing single-value behavior. A multi-argument call lowers
 each value through its raw writer with a space blob between values and one
 `$print_newline` at the end, matching the C pipeline's separators and
-trailing newline. `eprint` remains unsupported.
+trailing newline. `eprint` is covered separately in Section 30.19.
 
 The acceptance rung is the real `tests/modules` tree — imported structs,
 public/private functions, cross-module calls, and `print(label(), area(room))`
@@ -4401,11 +5343,12 @@ pipelines.
 
 `eprint(...)` lowers through the runtime's descriptor writers to descriptor 2:
 strings use `$write_blob_fd`, ints and bytes use `$write_int_fd`, bools choose
-the `true`/`false` blob, a space blob separates values, and one newline ends
-the line. The space is emitted before the following argument is evaluated, so
-side-effecting arguments interleave exactly as the C pipeline's comma
-expression does. Float `eprint` has no descriptor-based formatter yet and
-fails explicitly. `tests/native/eprint.pcy` covers mixed values, multiple
+the `true`/`false` blob, floats use the same `%g` formatter as `print` with
+the descriptor threaded through `$print_float_raw` and its writer chain, a
+space blob separates values, and one newline ends the line. The space is
+emitted before the following argument is evaluated, so side-effecting
+arguments interleave exactly as the C pipeline's comma expression does.
+`tests/native/eprint.pcy` covers mixed values including floats, multiple
 lines, and evaluation order through both pipelines.
 
 ### 30.20 `argv()` (Phase 10.19)
@@ -4433,6 +5376,7 @@ runtime header plus five words:
 | 24 | value size in bytes |
 | 32 | key buffer block base |
 | 40 | value buffer block base |
+| 48 | hash index block base |
 
 The key and value buffers are separate GC objects; their payloads start at
 base+8, are zeroed on allocation, and hold eight-byte string references and
@@ -4440,13 +5384,35 @@ base+8, are zeroed on allocation, and hold eight-byte string references and
 values and eight for every scalar, tag, reference, or composite value. Keys
 are compared by string content; a null key normalizes to the empty string.
 
-The first slice uses a **linear packed entry table** rather than a hash table:
-`$map_find` scans entries 0..length-1 with `$string_equal`, `$map_set`
-updates or appends, and growth doubles the capacity and copies both buffers
-with `$copy_bytes`. The old buffers stay in stack bindings while the new ones
-are allocated and filled, and the map object receives the new bases before the
-copy, so the collector always sees both the old and new graphs. Hashing is a
-later performance slice; the observable map semantics do not depend on it.
+The packed entry table keeps insertion order for iteration, and a separate
+open-addressed **hash index** answers lookups:
+
+- `$map_hash` is FNV-1a over the key's bytes, using a 64-bit offset basis and
+  prime and wrapping multiplication.
+- The index has twice the entry capacity as 64-bit slots. A slot stores
+  `entry_index + 1`, `0` means empty, and `-1` is a tombstone. `$map_find`
+  masks the hash to a slot, compares the slot's entry key with
+  `$string_equal` only on a hit, and linear-probes on collisions.
+- `$map_index_insert` stores a new entry in the first empty or tombstoned
+  slot. Growth doubles the key/value buffers and the index, copies the packed
+  entries, publishes the new bases and capacity, then reinserts every live
+  entry.
+- `$map_remove` tombstones the removed key's slot, swap-removes the last
+  packed entry, repoints the index entry for the moved key, clears the vacated
+  key slot, zeroes the vacated value bytes, and decrements the length. Map
+  iteration order is still unspecified but remains stable between mutations.
+- `$map_keys` copies the packed keys, so iteration does not consult the
+  index.
+
+Old buffers stay in stack bindings while replacements are allocated and
+filled, and the map object receives new bases before the copy, so the
+collector always sees both the old and new graphs. Tombstones are reused by
+later inserts and disappear on the next growth; the map does not shrink.
+
+`tools/bench/map_lookup.pcy` builds 4,000 string keys and times 4,000 hits
+and 4,000 misses with the monotonic clock. On the reference run the native
+hash index took 4 ms and 5 ms where the previous linear packed table took
+343 ms and 384 ms.
 
 - `$map_new(value_size)` allocates the object and the initial eight-entry
   buffers; non-positive value sizes fail with `map value size must be
@@ -4459,15 +5425,17 @@ later performance slice; the observable map semantics do not depend on it.
   rejects one with `length of a null map reference`.
 
 Lowering covers `new map[string]V`, `m[k]`, `m[k] = v`, compound `+=`/`-=` on
-int and float values, `has(m, k)`, and `length(m)`. Map values of every
-supported type travel through the same int-bits boundary: bool becomes 0/1,
-float its raw bits, and references their addresses. The runtime buffers are
-scanned transitively, so reference keys and values stay alive.
+int and float values, string `+=` appends through the runtime's string
+concatenation, `has(m, k)`, and `length(m)`. Map values of every supported
+type travel through the same int-bits boundary: bool becomes 0/1, float its
+raw bits, and references their addresses. The runtime buffers are scanned
+transitively, so reference keys and values stay alive.
 
 The acceptance rung is `tests/native/maps.pcy` — ten int entries across a
 growth boundary, an updated key, string/bool/float values, compound float
-assignment, `has`, and `length` — and `tests/native/mapmissing.pcy`, whose
-missing-key standard error and status match the C pipeline byte for byte.
+assignment, `has`, and `length` — `tests/native/stringmap.pcy` for string
+value appends, and `tests/native/mapmissing.pcy`, whose missing-key standard
+error and status match the C pipeline byte for byte.
 Both run through `TestNativeProbeLowerCorpus` and its Percy-pipeline variant.
 What remains is the file/process built-in family, the native compiler stage,
 and the zero-dependency cut.
@@ -4749,3 +5717,25 @@ calls the `$array_push` shell, which performs the same growth and stores through
 the array object's capacity word. `tests/append.pcy`, `tests/native/push.pcy`,
 and the checker, unit, and native corpora cover the element kinds, growth
 across repeated appends, and the checker's non-array and wrong-element errors.
+
+### 30.41 Selector instruction peepholes (Phase 10.81)
+
+The selector keeps the stack-slot ABI but now emits shorter sequences for four
+common forms:
+
+- `ConstInt` with a value in the signed 32-bit range stores directly with
+  `mov qword [rbp+disp], imm32`; zero uses `xor eax, eax` plus the normal slot
+  store, which is shorter and keeps `rax` cached. Larger values keep the
+  `movabs` path.
+- `Copy` with the same target and source emits nothing.
+- `RawLoad64`, `RawLoad8`, `RawStore64`, and `RawStore8` omit the zero
+  displacement byte when their offset is zero, using the short `[reg]` forms.
+
+Measured against the previous selector on the native compiler itself, the
+generated ELF fell from 2,918,000 to 2,697,016 bytes (7.6%), and the compiled
+map benchmark binary fell from 75,696 to 67,504 bytes (10.8%). Self-build wall
+time is unchanged within run-to-run noise. The native corpus, self-build
+determinism check, fixpoint, and full suite verify behavior.
+
+Full register allocation, callee-saved allocation across calls, inlining, and
+bounds-check elimination remain **deferred**.

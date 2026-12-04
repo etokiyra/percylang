@@ -2,11 +2,14 @@
 
 Project instructions for everyone (human or AI) working on Percy.
 
-## Current checkpoint (2026-11-12)
+## Current checkpoint (2026-12-04)
 
 **State:** the language is **Percy**, the tool is **`purr`**, and source files
 are **`.pcy`**. The repository is `etokiyra/percylang`; the local checkout is
-`~/Projects/percy`. `main` is clean and level with `origin/main`.
+`~/Projects/percy`. `main` carries the Phase 10.42–10.81 checkpoint: the
+offline standard library, the Percy-written `purr` commands, production
+diagnostics, the hash-indexed native maps, and the selector peepholes, with the
+C bootstrap seed checked in under `bootstrap/`.
 
 **Green:** `go test ./... -count=1 -timeout 60m` passes in full
 (`percy/checker`, `percy/cmd/purr`, `percy/codegen`, `percy/lexer`,
@@ -22,24 +25,429 @@ are **`.pcy`**. The repository is `etokiyra/percylang`; the local checkout is
 - Phase 10.41: the full rename to Percy — `.pcy` extension,
   `pcy_*` identifiers, `percy_runtime.{h,c}`, the `percy` Go module,
   `runtime/pcy`, and updated README, VISION, site, and profile.
+- Phase 10.42: the standard-library first slice. `std/string.pcy` implements
+  `starts_with`, `ends_with`, `contains`, `index_of`, `split`, `join`,
+  `replace`, `trim`, `to_upper`, `to_lower`, `repeat`, `int_to_string`, and
+  `string_to_int` in Percy over the existing built-ins. Both loaders resolve a
+  reserved `std/` import against a discovered standard-library root
+  (`PERCY_STD_ROOT`, a source ancestor, the compiler's location, or
+  `$HOME/.local`), contain it by that root, and report matching diagnostics.
+  The fixture `tests/std_string.pcy` and the native corpus programs
+  `stdstring.pcy`, `stdparsefail.pcy`, and `stdoverflow.pcy` cover both
+  pipelines.
+- Phase 10.43: `remove(map, key)`. The built-in deletes an entry and returns
+  whether it existed, with matching checker rules and diagnostics, a C runtime
+  table rebuild that keeps open addressing tombstone-free, and a native
+  swap-remove over the packed map. `tests/remove.pcy`,
+  `tests/native/remove.pcy`, the checker and semantic corpora, and the Percy
+  C-generator fixture run cover growth, removal, reinsertion, and both
+  pipelines.
+- Phase 10.44: `for (ElementType name in array)`. Both parsers lower the loop to
+  an indexed `for` over a compiler-generated array temporary, so `break`,
+  `continue`, empty arrays, nested arrays, and assignment to the loop variable
+  keep their ordinary meanings in both C generators and the native backend. The
+  bound uses the compiler-only `$array_length` alias, which the lexer cannot
+  spell, so a user function named `length` cannot change it. `tests/foreach.pcy`,
+  `tests/native/foreach.pcy`, `tests/native/foreachshadow.pcy`, and the parser,
+  checker, semantic, fixture, and native corpora cover it.
+- Phase 10.45: array literals, `new Element[] { value, ... }`. The C generators
+  emit one runtime call carrying a C compound literal that
+  `pcy_rt_array_literal` copies into a fresh array; the native backend allocates
+  the same array and stores each element. Empty, scalar, string, byte, nested,
+  and struct literals are covered by `tests/array_literal.pcy`,
+  `tests/native/arrayliteral.pcy`, and the parser, checker, semantic, expression,
+  fixture, and native corpora.
+- Phase 10.46: array slices, `array[start..end]`. The parser lowers the range to
+  the compiler-only `$array_slice` builtin; both checkers require an array and
+  two int bounds, the C runtime copies the half-open range into a fresh array,
+  and the native runtime uses a checked slice shell. `tests/slice.pcy`,
+  `tests/native/slice.pcy`, `tests/native/slicefail.pcy`, and the parser,
+  checker, semantic, fixture, and native corpora cover copies, empty ranges,
+  nested and string arrays, and both failure texts.
+- Phase 10.47: map iteration, `for (string key in map)`. The parser desugars
+  every for-in through the compiler-only `$iter_items` builtin: an array is its
+  own iterable, and a map yields a fresh keys array. Both checkers accept an
+  array or a map, the C runtime adds `pcy_rt_map_keys`, and the native map shell
+  copies its packed keys. `tests/map_iter.pcy`, `tests/native/mapiter.pcy`, and
+  the parser, checker, semantic, fixture, and native corpora cover maps, empty
+  maps, arrays, and key order independence.
+- Phase 10.48: `purr test` and `std/test.pcy`. A project's top-level
+  `tests/*.pcy` programs are compiled with the native backend, run with captured
+  output, and aggregated; passing output is hidden, failures show status and
+  captured streams, and every temporary artifact is removed. `std/test.pcy`
+  adds `assert`, `assert_equal_int`, `assert_equal_string`,
+  `assert_equal_bool`, and `fail`. `TestPurrPcyTestCommand` covers both toolchain
+  builds, pass/fail/compile-failure, help, empty projects, bad usage, and library
+  projects.
+- Phase 10.49: `purr fmt`. One source file is validated with the Percy lexer and
+  parser, then rewritten by a comment-preserving token formatter: four-space
+  indentation, one statement per line, canonical operator/delimiter spacing,
+  vertical braces and literals, at most one blank line, and exactly one final
+  newline. `--check` reports a needed change without writing. The formatter is
+  idempotent and leaves invalid files untouched. `TestPurrPcyFmtCommand` covers
+  both toolchain builds, comments, match/enum/union/struct/map/slice syntax,
+  idempotence, execution after formatting, help, missing files, and invalid
+  sources.
+- Phase 10.50: additive dependency manifests. `purr/manifest.pcy` accepts one
+  optional `[dependencies]` table after `[package]`, validates each
+  `name = "version"` entry with the package-name and version rules, rejects
+  duplicates and bad tables, and exposes `parse_full_manifest` while
+  `parse_manifest` keeps its old `(name, version)` result. A new dependency
+  probe, the independent Go oracle, pinned cases, and 3,000 randomized
+  both-pipeline cases verify it; existing `build`, `run`, `new`, and `test`
+  callers accept manifests with dependencies unchanged.
+- Phase 10.51: `purr lock`. The command writes a versioned, deterministic
+  `purr.lock` with the root package and direct dependencies sorted bytewise, or
+  verifies it without writing with `--check`. Missing or stale lockfiles exit 1;
+  an up-to-date one exits 0 silently. `TestPurrPcyLockCommand` covers both
+  toolchain builds, sorted output, empty dependencies, updates, help, usage,
+  missing manifests, and malformed manifests.
+- Phase 10.52: transitive vendor resolution. `purr lock` now reads
+  `vendor/<name>/purr.toml` recursively, checks the declared package name and
+  exact version, de-duplicates diamonds, rejects version conflicts and cycles,
+  sorts the resolved set, and emits `lock_version = 2` with one `[[package]]`
+  entry per package. `TestPurrPcyLockTransitive` covers diamonds, conflicts,
+  cycles, missing vendors, and name/version mismatches through both builds.
+- Phase 10.53: `purr install` and lock-aware project builds. The installer
+  resolves from `PERCY_PACKAGE_SOURCE` (default `packages/`), verifies each
+  package's FNV-1a CHECKSUM, copies verified trees into `vendor/`, repairs
+  mismatched vendor trees, writes `purr.lock`, and supports a non-writing
+  `--check`. Project `build`/`run` require an up-to-date lockfile whenever the
+  manifest declares dependencies. `TestPurrPcyInstallCommand` covers both
+  builds, copy/verify/idempotence/repair, lock generation, and build
+  consumption; `TestPurrPcyInstallFailures` covers checksums, missing sources,
+  conflicts, and cycles.
+- Phase 10.54: package imports and dependency compilation. `import "pkg/<name>"`
+  resolves through the nearest project's `vendor/<name>/src/lib.pcy`, and
+  `pkg/<name>/<relative>` addresses other modules in the package. Both loaders
+  contain package-relative imports by the package root, allow cross-package
+  imports, reject traversal and invalid names, and diagnose missing projects,
+  vendor roots, or files. `TestPurrPcyPackageImportEndToEnd` installs a
+  two-package graph, imports it from `src/main.pcy` and a test, and runs it
+  through both Percy builds and the Go C reference; the loader differential
+  corpus covers the resolution shapes and errors.
+- Phase 10.55: dependency version ranges and local registry fetch. Manifests
+  accept exact versions, `^`, `~`, `=`, `>`, `>=`, `<`, `<=`, `*`, and
+  space-separated comparators. The resolver reads a versioned
+  `<root>/<name>/<version>` index, selects the highest version satisfying every
+  range, repeats until stable, and rejects unsatisfiable ranges and cycles.
+  `purr fetch` resolves against `PERCY_REGISTRY` (default `registry/`), verifies
+  checksums, and populates the `PERCY_PACKAGE_SOURCE` cache; `purr install` then
+  installs from that cache. `TestPurrPcyVersionRanges` covers selection and
+  conflicts, and `TestPurrPcyFetchCommand` covers fetch, cache verification,
+  repair, and install/run.
+- Phase 10.56: `purr self build/install` and the installer script.
+  `purr self build` compiles `purr.pcy` with the running native compiler;
+  `purr self install` builds into `<prefix>/bin/purr`, copies `std/` into
+  `<prefix>/lib/percy/std`, and uses the installed binary to rebuild `purr.pcy`
+  as a bootstrap check. `tools/install.sh` wraps the install with an existing
+  bootstrap. `TestPurrPcySelfCommand` covers both toolchain builds,
+  deterministic staged output, installed layout, the standard library, and the
+  installed binary rebuilding the compiler. The initial bootstrap binary is
+  still an external input; a checked-in seed/download artifact remains.
+- Phase 10.57: the Go-free C bootstrap seed. `bootstrap/purr_seed.c` is the
+  generated C for `purr.pcy`, byte-identical to the Go reference's output.
+  `tools/build_seed.sh` compiles it once with `CC` and the MIT runtime;
+  `tools/install.sh` falls back to the seed when no bootstrap `purr` exists.
+  `TestBootstrapSeedMatchesSource` rejects a stale seed,
+  `TestBootstrapSeedBuildsToolchain` compiles it, builds/runs a program, and
+  rebuilds the compiler, and `TestInstallerFallsBackToSeed` installs without a
+  bootstrap binary. The first build now needs only a C compiler and Boehm GC,
+  not Go.
+- Phase 10.58: versioned seed updates. `bootstrap/seed.toml` records the seed
+  version, file, and SHA-256; `std/sha256.pcy` implements SHA-256 in Percy.
+  `purr self update --index <dir>` verifies and installs a local index,
+  `tools/update_seed.sh` does the same for the installer with `sha256sum`, and
+  `PERCY_SEED_INDEX` wires it into `tools/install.sh`. `file://` works; network
+  seed URLs report that transport is not implemented. Tests cover the manifest
+  digest, stale/corrupt indexes, local updates, the shell verifier, seed
+  builds, and installer fallback.
+- Phase 10.59: native networking and HTTP/1.1. `std/net.pcy` implements IPv4 TCP
+  client sockets in Percy over the trusted `syscall` surface; a module loaded
+  from the standard-library root carries a trust marker, so user modules still
+  cannot use raw intrinsics. `std/http.pcy` adds a minimal HTTP/1.1 GET client
+  with Content-Length and connection-close bodies. `purr self update` now
+  fetches `http://` seed indexes and artifacts through this client. The C and
+  native syscall wrappers both return negative errno values, so failure text
+  agrees. `TestPercyHTTPClientBothPipelines` covers 200/404, `localhost`,
+  refused connections, and HTTPS rejection; the seed update test covers an HTTP
+  index.
+- Phase 10.60: DNS A-record resolution. `std/net.pcy` now builds a UDP DNS
+  query, uses `PERCY_DNS_SERVER` or the first `/etc/resolv.conf` nameserver,
+  polls with a two-second timeout, handles compressed names and CNAME chains,
+  and returns the first A record. `tcp_connect` resolves non-literal hosts, so
+  `std/http.pcy` and `purr self update` work with host names. A local UDP DNS
+  fixture and an HTTP server verify host-name fetches through both pipelines,
+  and a missing A record reports `DNS has no A record for <host>`.
+- Phase 10.61: chunked responses and the authenticated HTTP registry.
+  `std/http.pcy` gained `http_request(method, url, headers, body)` with
+  request bodies and header lines, plus `Transfer-Encoding: chunked` decoding
+  with chunk extensions and the zero-size terminator; `http_get` is now its
+  shorthand. `purr/bundle.pcy` defines a deterministic text bundle for one
+  package tree (hex-encoded file bytes, validated relative paths and lengths).
+  `purr publish <name> <version>` uploads a bundle with
+  `PUT /package/<name>/<version>` and a `PERCY_REGISTRY_TOKEN` bearer token;
+  `purr fetch` against an `http://` `PERCY_REGISTRY` reads `GET /index`, then
+  downloads and verifies each bundle and its `CHECKSUM`. A `401`/`403` reports
+  a rejected token, and `https://` reports that TLS is not implemented. The
+  both-pipeline registry test publishes two packages, fetches, installs, and
+  runs a project that imports them; the HTTP test covers chunked bodies.
+- Phase 10.62: configurable network deadlines. `std/net.pcy` gained
+  `net_now_millis` over `CLOCK_MONOTONIC`, `tcp_send_deadline` and
+  `tcp_receive_deadline` with poll-based readiness and per-loop remaining-time
+  recomputation, and `PERCY_DNS_TIMEOUT_MS` (default 2000). `std/http.pcy`
+  computes one deadline from `PERCY_HTTP_TIMEOUT_MS` (default 30000, zero
+  disables) and shares it across the request write and every response read.
+  The pollfd event field is now little-endian; the previous big-endian write
+  silently requested `POLLWRNORM`/`POLLMSG`, so the DNS timeout had never
+  actually fired. `TestPercyHTTPTimeoutBothPipelines` uses a stalled TCP server
+  and `TestPercyDNSTimeoutBothPipelines` a stalled UDP resolver, both through
+  the C and native pipelines.
+- Phase 10.63: `std/crypto.pcy`, the first TLS prerequisite. `std/sha256.pcy`
+  gained `sha256_bytes` (a `byte[]` digest, since digests can contain NUL) and
+  `sha256_hex` now wraps it. `std/crypto.pcy` adds HMAC-SHA256, RFC 5869
+  HKDF-SHA256, constant-time comparison, and hex encode/decode over `byte[]`.
+  `TestPercyCryptoBothPipelines` checks RFC 4231 and RFC 5869 vectors,
+  randomized inputs, the 64-byte block boundary, long keys, an 82-byte HKDF
+  output spanning three blocks, and invalid hex against a Go oracle through
+  both pipelines.
+- Phase 10.64: ChaCha20-Poly1305 AEAD. `std/crypto.pcy` gained
+  `chacha20_xor`, `poly1305`, and the `AeadResult`-returning
+  `chacha20_poly1305_encrypt`/`_decrypt` with constant-time tag checks and
+  exact RFC 8439 MAC framing (byte-length fields, not bit lengths). The
+  implementation is branch-free over key, nonce, and message bytes.
+  `TestPercyChaCha20Poly1305BothPipelines` anchors the Go big-integer oracle to
+  RFC 8439's ciphertext and tag, then compares Percy across random keys,
+  nonces, AAD, and sizes 0–1024, round trips, tampered tags, and all error
+  paths through both pipelines. A wrong bit-length MAC field was caught by the
+  RFC anchor before landing.
+- Phase 10.65: X.509 parsing and RSA signature verification. `std/bigint.pcy`
+  implements 24-bit-limb unsigned big integers with Montgomery multiplication
+  and `big_modexp_bytes`, verified against `math/big` for 1–256-byte moduli.
+  `std/x509.pcy` parses DER certificates (TBS bytes, signature and algorithm
+  OIDs, issuer/subject DER, serial, validity text, SPKI, basicConstraints,
+  DNS SANs) and verifies `sha256WithRSAEncryption` (PKCS#1 v1.5) and
+  `RSASSA-PSS` with SHA-256/MGF1-SHA256/32-byte salt, accepting both implicit
+  and explicit saltLength encodings. ECDSA and SHA-384/512 report explicit
+  unsupported errors. `TestPercyX509BothPipelines` generates CA/leaf,
+  RSA-PSS, ECDSA, and SHA-384 certificates with Go's crypto/x509 and compares
+  parsed fields, valid signatures, wrong-key/tampered-TBS/tampered-signature
+  failures, and unsupported paths through both pipelines.
+- Phase 10.66: ECDSA P-256 verification. `std/bigint.pcy` gained `BigContext`
+  Montgomery contexts, `big_context_modexp(_montgomery)`, and modular
+  add/sub/mul/reduce. `std/ec.pcy` implements NIST P-256 ECDSA verification
+  with Jacobian coordinates, SEC 1 scalar arithmetic, curve-point validation,
+  Fermat inversions, and uncompressed point parsing. `std/x509.pcy` now
+  dispatches `ecdsa-with-SHA256` certificates through the new module, checks
+  the subjectPublicKeyInfo curve OID, and treats ECDSA signatures with RSA
+  keys as invalid. `TestPercyECDSABothPipelines` covers random keys and
+  messages, tampered messages/scalars, off-curve points, and compressed-point
+  rejection; the X.509 test covers P-256 CA/leaf chains plus P-384 unsupported
+  messages through both pipelines.
+- Phase 10.67: native string compound assignment. The native lowering now
+  appends string struct fields and string map values with `+=` through the
+  same runtime concatenation used for locals and array elements, closing the
+  last C/native compound-assignment gap. `tests/string_field.pcy` and
+  `tests/string_map.pcy` (with expected output) plus their `tests/native`
+  copies run through the C pipeline, both C generators, and the native
+  backend; the fixtures list and native corpus grow to sixteen and the
+  whole suite stays green.
+- Phase 10.68: `eprint(float)`. The native float writer chain now takes the
+  output descriptor as a parameter (`$fwrite1(blob, fd)`,
+  `$float_wchar/wdigit/wdigits/write/write_special`, `$print_float_raw`), so
+  `print` passes 1 and `eprint` passes 2 through the same `%g` formatter. The
+  print-kind prescan now counts `eprint` arguments too, and multi-argument
+  `print` passes the descriptor to the raw float writer.
+  `tests/native/eprint.pcy` gained zero/-0, fractions, a repeating decimal,
+  mixed values, and a scientific value; the corpus compares stdout and
+  stderr byte-for-byte with the C pipeline.
+- Phase 10.69: `std/array.pcy`. The module adds int and string families for
+  `contains`, `index_of`, `sum` (int only), `copy`, `reverse`, and `concat`
+  over `length` and indexing, returning fresh arrays so results never alias
+  inputs. `tests/std_array.pcy` covers empty arrays, duplicates, negatives,
+  empty string elements, copies, reversals, concatenation, and alias
+  independence; it runs through the reference C pipeline, the fully
+  Percy-written loader/checker/generator pipeline
+  (`TestPercyLoaderStandardArrayFullPipeline`), and the native backend
+  (`tests/native/stdarray.pcy`). The standard library now has ten modules.
+- Phase 10.70: `std/io.pcy`. The module narrows the `try_*` file and directory
+  built-ins into `IoText`, `IoNames`, `IoStatus`, and `IoInfo`/`IoEntry`,
+  adding `read_text`, `read_lines`, `write_text`, `write_bytes`, `write_lines`,
+  `info`, `exists`, `file_size`, `make_directory`, `list_directory`,
+  `remove_path`, and `current_directory`. `tests/std_io.pcy` covers text,
+  line, and byte round trips, trailing-newline rules, missing paths,
+  directory creation/listing, sizes, failure paths, and cleanup through the
+  reference C pipeline, the fully Percy-written pipeline (three modules), and
+  the native backend (`tests/native/stdio.pcy`). The standard library now has
+  eleven modules.
+- Phase 10.71: `std/map.pcy`. The module adds int and string families for
+  `get_or`, `keys`, sorted keys, values, `merge` (right wins), and `copy` over
+  `has`, `remove`, `length`, and map iteration. Key order is explicitly
+  unspecified except in `sorted_keys_*`, which sorts bytewise locally.
+  `tests/std_map.pcy` covers present/absent/zero/empty-key lookups, empty
+  maps, merge precedence, copy independence, and both value types through the
+  reference pipeline, the fully Percy-written pipeline (two modules), and the
+  native backend (`tests/native/stdmap.pcy`). The standard library now has
+  twelve modules.
+- Phase 10.72: multi-file and directory `purr fmt`. The command accepts one or
+  more paths: a file is formatted regardless of extension, and a directory
+  contributes every `.pcy` file beneath it in sorted depth-first order.
+  Symbolic links are not followed, `--check` prints each non-canonical path
+  and aggregates exit 1, empty directories succeed, and missing paths report
+  `no such file or directory`. `purr/fmt.pcy` gained `fmt_collect` and a
+  suffix filter; `purr/cli.pcy` and the formatter help name `<path>...`.
+  `TestPurrPcyFmtDirectories` covers both toolchain builds, traversal order,
+  `.pcy` filtering, non-source files, top-level non-`.pcy` files, multiple
+  explicit files, empty directories, missing paths, and help.
+- Phase 10.73: `purr doc`. The new `purr/doc.pcy` lexes and parses one file
+  with the Percy-written stages and prints deterministic Markdown for its
+  public functions, structs, enums, and unions. Signatures render array and
+  map types, struct/enum/union bodies, and optional return types; a contiguous
+  `//` run directly above a declaration becomes its description. The command
+  is wired through `purr/cli.pcy` with its own help and usage, and syntax or
+  read errors use `purr doc: <file>:<line>:<column>: ...`. `TestPurrPcyDocCommand`
+  covers both toolchain builds, comment adjacency, visibility filtering,
+  signatures, empty output, help, usage, missing files, and parse errors.
+  Multi-file/project output and HTML remain deferred.
+- Phase 10.74: clearer `purr test` reporting. The report moved to stdout with
+  `ok    <file>` passes, `FAIL  <file> (status n|build|run)` failures, labeled
+  `stdout:`/`stderr:` captured sections, a singular/plural totals line, and a
+  final `ok`/`FAILED` verdict. `--list` prints selected test names without
+  compiling, and one positional pattern filters by file-name substring.
+  `TestPurrPcyTestCommand` now asserts the exact list, filtered-list, and
+  filtered-run outputs through both toolchain builds, the failure report
+  shape, and the verdicts; the library-project test keeps its coverage.
+- Phase 10.75: project-wide `purr doc`. `purr/doc.pcy` now discovers every
+  `.pcy` file beneath a directory in sorted depth-first order (or takes one
+  file), writes mirrored `.md` files into `<path>/docs` or `-o <dir>`, and
+  creates `index.md` with one link per module. Relative paths become titles;
+  missing output parents are created; an empty selection prints
+  `no sources found` without creating output. `TestPurrPcyDocProject` covers
+  discovery order, module contents, the index, default and `-o` output,
+  single-file `-o`, empty input, missing paths, and usage errors through both
+  toolchain builds.
+- Phase 10.76: richer `purr test` selection. Any number of positional patterns
+  now select tests: plain substrings, `*`/`?` globs, and leading-`!`
+  exclusions (exclusions win, empty include lists select everything). A source
+  line comment starting with `// purr:skip` marks a test skipped without
+  compiling it; the rest of the line is the reason. The report gained
+  `skip  <file>` lines, `--list` annotations, and a passed/failed/skipped
+  totals line, and exits 0 when nothing failed even with skips.
+  `TestPurrPcyTestSelection` covers globs, `?`, exclusions, skip reasons,
+  bare markers, an excluded-all selection, and a bare `!` through both
+  toolchain builds.
+- Phase 10.77: production diagnostics, first slice. `purr/diagnostic.pcy`
+  renders loader and checker errors as the unchanged position header, a
+  source line with a sized gutter, a caret at the reported column, and
+  kind-level `note`/`help` lines for the checker. `purr/build.pcy` maps every
+  `ErrorKind` to static advice and falls back to the one-line header when the
+  file cannot be read or the line is past the end. `TestPurrPcyDiagnostics`
+  covers undefined names, type mismatches, parser and lexer errors, ordering,
+  exact excerpt/caret text, advice presence/absence, and `run` through both
+  toolchain builds; the Go/Percy parity tests now compare diagnostic headers
+  instead of whole stderr.
+- Phase 10.78: native-backend diagnostics. `purr/diagnostic.pcy` gained a
+  `file:line:column: message` parser, and `purr/build.pcy` now renders
+  positioned lowering failures with an excerpt. A missing entry point adds a
+  note and `fn main()` suggestion; unsupported constructs add rewrite advice.
+  Scene validation, selection, and assembly failures render as
+  `native backend error during <stage>` with an internal-failure note and a
+  report request. `TestPurrPcyDiagnostics` covers the no-entry lowering excerpt
+  and advice through both toolchain builds, and the Go/Percy parity test now
+  requires an excerpt for that case too.
+- Phase 10.79: multi-span diagnostics and name suggestions. `CheckError`
+  gained an underlined span length, optional replacement text, and an optional
+  related span. The checker suggests the closest visible name for undefined
+  identifiers and functions using deterministic Levenshtein matching, and
+  duplicate top-level declarations carry the earlier position. The renderer
+  underlines whole spans with `^`, replaces the advice with
+  `replace the highlighted span with "<name>"`, and appends a second excerpt
+  for related spans. `TestPurrPcyDiagnostics` covers name and function
+  suggestions, span underlines, and the duplicate related excerpt through both
+  toolchain builds; checker and semantic differential corpora stay green.
+- Phase 10.80: hash-indexed native maps. The map object gained a sixth word
+  for an open-addressed 64-bit index beside the packed key/value buffers.
+  `$map_hash` implements 64-bit FNV-1a; `$map_find` probes with tombstones and
+  confirms candidates with content equality; `$map_index_insert` fills empty
+  or tombstoned slots; growth reindexes every live entry; swap-remove
+  tombstones the removed key, repoints the moved entry, and clears the vacated
+  key and value bytes. `tools/bench/map_lookup.pcy` measures 4,000 hits and
+  4,000 misses: 4 ms and 5 ms with the index against 343 ms and 384 ms with
+  the previous linear table. The existing map, remove, iteration, string-map,
+  and missing-key corpora stay byte-identical to the C pipeline. The
+  `purr-pcy-percy` test-build cache key now includes `selfhost/`: the built
+  toolchain embeds those modules, so omitting them could serve a stale binary
+  after a native-runtime change and make the self-build determinism check
+  compare different compilers.
+- Phase 10.81: selector instruction peepholes. `ConstInt` values in the signed
+  32-bit range store directly as `mov [slot], imm32`; zero uses `xor eax,eax`
+  plus the slot store and keeps `rax` cached; larger values keep `movabs`.
+  `Copy` with identical target and source emits nothing, and the four raw
+  load/store forms omit a zero displacement. The self-build ELF fell from
+  2,918,000 to 2,697,016 bytes (7.6%) and a compiled map benchmark from 75,696
+  to 67,504 bytes (10.8%), with self-build time unchanged within noise. The
+  native corpus, self-build determinism, fixpoint, and full suite stay green.
+
+**Focus (2026-12-04): offline core first.** Work from here on prioritizes the
+language, compiler, `purr` toolchain, and standard library as they work on one
+machine with no network. Network transport, TLS/HTTPS, certificate chains,
+server sockets, the registry, publishing, hosted indexes, and package-manager
+web operations are **frozen**: keep what exists and its tests green, but do not
+extend them. Do not begin Go or C removal work while offline language gaps
+remain. The ordered offline work is:
+
+1. Native/C pipeline parity for every language feature (for example compound
+   assignment on string, bool, byte, and reference struct fields and map
+   values), with both pipelines tested.
+2. Offline standard library: `std/array`, `std/io`, collections (growable and
+   string-keyed helpers beyond the built-ins), and any offline module the
+   compiler or toolchain needs.
+3. `purr` tooling as a local tool: formatter coverage (directories, multiple
+   files, long lines, trailing comments), test discovery and reporting, the
+   project manifest/lock/install/fetch paths over local files, and docs
+   generation.
+4. Diagnostics quality: precise spans, source excerpts, notes, and suggestions
+   for the lexer, parser, checker, and the native backend.
+5. Performance of the offline toolchain and generated programs: native map
+   data structures, register allocation, inlining, escape analysis, and
+   bounds-check elimination.
+6. Only then: Go and C independence, hosted infrastructure, and platforms.
 
 **Next, in order:**
-1. Standard library, first slice: `std/string` (`starts_with`, `ends_with`,
-   `contains`, `index_of`, `split`, `join`, `replace`, `trim`, `to_upper`,
-   `to_lower`, `repeat`, `int_to_string`, `string_to_int`) in Percy over the
-   existing built-ins, plus the loader rule for a standard-library root.
-2. Language conveniences: `for (value in array)`, array literals, map iteration
-   and `remove`, and array slices.
-3. Tooling: `purr test`, `purr fmt`, then dependencies, install, and the
-   registry.
-4. Performance: hash maps in the native runtime, full register allocation,
-   inlining and escape analysis, bounds-check elimination.
-5. Independence: a Go-free bootstrap artifact and the one-line installer.
-6. Platforms and ecosystem: arm64/macOS, LSP, docs generation, publishing.
+1. Diagnostics: multi-span notes, semantic suggestions, and native-backend
+   positions; then offline documentation polish.
+2. Offline performance work.
+3. Go/C independence and platform expansion (paused).
 
-**Known limits:** no standard library; native output is Linux x86-64 only; the
-native map is a linear packed table; Go still builds stage 1; library object
-builds are an approved deferred error; the Go CLI does not dispatch `new` yet.
+**Known limits:** networking is IPv4-only, HTTP-only, and Linux x86-64; there
+is no IPv6, TLS/HTTPS, UDP public API, or server socket; HTTP write/read and
+DNS waits have configurable deadlines, but a TCP connect deadline does not;
+chunked responses are decoded but chunked request bodies and streaming are not;
+DNS is A-record-only; seed updates are HTTP or local, with no hosted index or
+HTTPS; package transport is HTTP or local with a bearer token, no registry
+server, and no publication beyond one bundle upload; the standard library has
+twelve modules (`std/string`, `std/test`, `std/sha256`, `std/crypto`,
+`std/bigint`, `std/ec`, `std/x509`, `std/array`, `std/io`, `std/map`,
+`std/net`, `std/http`);
+`std/x509` verifies
+RSA PKCS#1/PSS and ECDSA P-256 SHA-256 but not SHA-384/512, chains, validity
+windows, or key usage yet; the AEAD is pure Percy and currently a few megabytes
+per second, so optimization is deferred; test files cannot import `../src`
+because the loader root is the test file's directory (package imports do work);
+`purr fmt` accepts files and directories but does not wrap long lines, relocate
+trailing comments to their own line, or replace files atomically; it also has
+no `.pcy`-only filter for directly named files; `purr doc` writes Markdown
+without links outside its index, HTML, or per-member pages; `purr test`
+selects with substrings, `*`/`?` globs, and `!` exclusions but has no regular
+expressions, timeouts, or parallel runs; `purr` diagnostics add spans,
+candidate-name replacement text, and one related span for duplicates, but no
+automated edits, multi-note chains, or suggestions for every error kind; the
+native map uses a hash index with tombstones and does not shrink; the selector
+still uses stack slots plus one cached register, with no full register
+allocation, inlining, or bounds-check elimination; Go still builds stage 1 for
+the reference/test pipeline; library object builds are an approved deferred
+error; the Go CLI does not dispatch `new`, `test`, `fmt`, `doc`, `lock`,
+`install`, `fetch`, `self`, `publish`, or network operations.
 
 ---
 
@@ -363,6 +771,37 @@ root forms. File writing now unblocks `purr new` and process launch
 makes `purr run`-style tooling writable in Percy, both as separate later
 phases. A SPEC cleanup of Go/C-flavored wording remains a later candidate. The
 native backend and a standard library remain unauthorized.
+
+### Bootstrap seed
+
+`bootstrap/purr_seed.c` is the generated C for `purr.pcy`, and
+`bootstrap/seed.toml` is its versioned index entry with the SHA-256 digest. The
+seed is a bootstrap artifact only: it exists so a checkout can build the native
+toolchain with a C compiler and Boehm GC but without Go. It is generated by the
+Percy-written compiler and must be byte-identical to the Go reference's
+generated C. The drift test `TestBootstrapSeedMatchesSource` fails when it is
+stale, and `TestBootstrapSeedManifest` checks the digest.
+
+Regenerate it from the repository root after changing the compiler, `purr/`, or
+any module the toolchain imports:
+
+```sh
+/tmp/purr-bootstrap build selfhost/driver.pcy -o /tmp/driver-c
+/tmp/driver-c "$PWD/purr.pcy" > bootstrap/purr_seed.c
+hash=$(sha256sum bootstrap/purr_seed.c | cut -d' ' -f1)
+printf 'seed_version=1\nfile=purr_seed.c\nsha256=%s\n' "$hash" > bootstrap/seed.toml
+```
+
+`purr self update --index <dir>` verifies a local seed index with the pure-Percy
+`std/sha256.pcy` and writes the artifact and manifest into `bootstrap/`.
+`file://` is accepted; network URLs report that transport is not implemented.
+`tools/build_seed.sh` compiles the seed with `CC` and
+`runtime/csrc/percy_runtime.c`; `tools/update_seed.sh` is the shell verifier used
+by the installer, and `PERCY_SEED_INDEX` makes `tools/install.sh` update the
+seed before bootstrapping. `TestPurrPcySelfUpdate`,
+`TestUpdateSeedScript`, `TestBootstrapSeedBuildsToolchain`, and
+`TestInstallerFallsBackToSeed` cover the path. The seed does not make user
+programs depend on C.
 
 ### Generated runtime embedding
 
@@ -733,7 +1172,132 @@ profile to Percy: `.pcy` files, `pcy_*` and `pcy_rt_*` identifiers,
 `percy_runtime.{h,c}`, the `percy` module, and `runtime/pcy`; the tool remains
 `purr`. Full register allocation (callee-saved registers and liveness), the
 Go-free bootstrap artifact, and the Goal 3 ecosystem remain. The release-flow
-test skips on a dirty checkout because it clones committed HEAD.
+test skips on a dirty checkout because it clones committed HEAD. Phase 10.42
+added the standard-library first slice: `std/string.pcy` with thirteen
+byte-oriented helpers written in Percy, a reserved `std/` import that both
+loaders resolve against a discovered standard-library root and contain by that
+root, matching diagnostics for a missing or unusable root, and differential,
+end-to-end, fully self-hosted, and native-corpus coverage. The Go and Percy
+loaders search the same locations: `PERCY_STD_ROOT`, the nearest `std` ancestor
+of the root source, the compiler's directory, and the per-user install
+locations. Phase 10.43 added `remove(map, key)`: the checker rules and messages
+match `has`, the C runtime rebuilds the open-addressed table from its surviving
+entries so probing stays correct without tombstones, and the native map
+swap-removes the last packed entry in constant time. Growth, removal,
+reinsertion, and both pipelines are covered end to end. Phase 10.44 added
+`for (ElementType name in array)`: the parsers desugar it to an indexed loop over
+a compiler-generated array temporary, the bound calls the compiler-only
+`$array_length` alias so a user `length` cannot change it, and `break`,
+`continue`, empty and nested arrays all keep their ordinary meanings through
+both generators and the native backend. Phase 10.45 added array literals
+`new Element[] { value, ... }`: the C generators pass a C compound literal to
+the MIT runtime's `pcy_rt_array_literal`, which copies it into a fresh array,
+and the native backend allocates and stores each element. Empty, scalar, string,
+byte, nested, and struct literals are covered across both pipelines. Phase
+10.46 added array slices `array[start..end]`: the parser lowers the range to the
+compiler-only `$array_slice` builtin, the C runtime copies the half-open range
+into a fresh array, the native runtime checks the same range and copies it, and
+the failure texts match across pipelines. Phase 10.47 added map iteration
+`for (string key in map)`: every for-in lowers through the compiler-only
+`$iter_items` builtin, arrays stay their own iterable, maps produce a fresh keys
+array through `pcy_rt_map_keys` and the native map shell, and order is
+explicitly unspecified. Phase 10.48 added `purr test` and `std/test.pcy`: the
+command discovers a project's top-level tests, compiles each with the native
+backend, runs it with captured output, reports per-test and aggregate status,
+and removes every temporary artifact. The stdlib module provides typed
+assertions that exit with a diagnostic and status 1. Phase 10.49 added
+`purr fmt`: a validated, comment-preserving token formatter with canonical
+indentation, spacing, one statement per line, vertical braces, one final
+newline, an idempotent rewrite, and a non-writing `--check` mode. Phase 10.50
+added the additive `[dependencies]` manifest table: `parse_full_manifest`
+returns ordered name/version pairs, `parse_manifest` still returns the package
+identity, and the independent Go oracle plus pinned and randomized
+both-pipeline tests cover the new surface. Phase 10.51 added `purr lock`: a
+versioned, deterministic `purr.lock` listing the root package and direct
+dependencies sorted bytewise, with a non-writing `--check` stale check. Phase
+10.52 made resolution transitive over `vendor/<name>/purr.toml`: declared names
+and exact versions are checked, diamonds are de-duplicated, conflicts and cycles
+are rejected, the resolved set is sorted, and the lockfile emits one
+`[[package]]` entry per package. Fetching, install, the registry, and build
+consumption remain. Phase 10.53 added `purr install`: it resolves from
+`PERCY_PACKAGE_SOURCE` (default `packages/`), verifies each package's FNV-1a
+CHECKSUM, copies verified trees into `vendor/`, repairs mismatches, writes
+`purr.lock`, and supports `--check`. Project `build`/`run` now reject a missing
+or stale lockfile when dependencies are declared. Network fetching, publication,
+and package-name imports remain. Phase 10.54 added package imports: `pkg/<name>`
+loads `vendor/<name>/src/lib.pcy`, `pkg/<name>/<relative>` addresses other
+modules, both loaders contain package-relative imports by the package root and
+reject traversal, and a vendored multi-package graph compiles and runs through
+both pipelines. Network fetching, publication, and version ranges remain.
+Phase 10.55 added semver ranges (`^`, `~`, comparisons, and `*`), a versioned
+source/registry index with highest-satisfying selection and fixpoint conflict
+detection, and `purr fetch` for checksum-verified cache population from
+`PERCY_REGISTRY`. Network transport, publication, and authentication remain.
+Phase 10.56 added `purr self build/install`: the running native compiler builds
+and installs the toolchain, copies the standard library, and verifies the
+installed binary by rebuilding `purr.pcy`. `tools/install.sh` wraps the install
+with an existing bootstrap; a checked-in or downloaded bootstrap seed remains.
+Phase 10.57 added the checked-in C seed `bootstrap/purr_seed.c`, generated by
+the Percy-written compiler and checked byte-for-byte against the Go reference.
+`tools/build_seed.sh` compiles it with `CC` and the MIT runtime, and
+`tools/install.sh` falls back to it when no bootstrap `purr` exists, so the first
+build no longer needs Go. Phase 10.58 added `bootstrap/seed.toml`,
+`std/sha256.pcy`, and `purr self update --index`: local seed indexes are
+SHA-256-verified and installed, `PERCY_SEED_INDEX` wires the shell updater into
+the installer, and network seed URLs report that transport is not implemented.
+Phase 10.59 added `std/net.pcy` and `std/http.pcy`: IPv4 TCP client sockets and
+a minimal HTTP/1.1 GET run in Percy over the trusted syscall surface, the C and
+native syscall wrappers agree on negative errno values, and `purr self update`
+now fetches `http://` seed indexes. DNS, TLS, chunked responses, timeouts,
+server sockets, and an HTTP registry remain. Phase 10.60 added DNS A-record
+resolution over UDP in `std/net.pcy`: `PERCY_DNS_SERVER` or `/etc/resolv.conf`,
+a two-second poll timeout, compressed names and CNAME chains, and host-name
+`tcp_connect`/`http_get`, tested against a local UDP DNS fixture through both
+pipelines. Phase 10.61 added chunked response decoding, `http_request` with
+headers and bodies, the deterministic package bundle, `purr publish` with a
+bearer token, and `purr fetch` against an `http://` registry index. Phase 10.62
+added monotonic deadlines: `net_now_millis`, `tcp_send_deadline`,
+`tcp_receive_deadline`, `PERCY_DNS_TIMEOUT_MS`, and `PERCY_HTTP_TIMEOUT_MS`,
+with stalled-server tests through both pipelines and a corrected little-endian
+pollfd event field. Phase 10.63 added `std/crypto.pcy` with HMAC-SHA256, RFC
+5869 HKDF-SHA256, constant-time comparison, and hex helpers over `byte[]`, plus
+`sha256_bytes`. Phase 10.64 added ChaCha20-Poly1305 AEAD to `std/crypto.pcy`,
+anchored to RFC 8439 and verified through both pipelines, with tampered-tag and
+error-path coverage. Phase 10.65 added `std/bigint.pcy` (Montgomery modular
+exponentiation verified against math/big) and `std/x509.pcy` (DER certificate
+parsing, DNS SANs, basicConstraints, RSA PKCS#1 v1.5, RSA-PSS SHA-256, and
+ECDSA P-256 verification against Go-generated certificates). Phase 10.66 added
+`std/ec.pcy` and X.509 ECDSA dispatch. Phase 10.67 added native string
+compound assignment for struct fields and map values, with new fixtures and
+native corpus programs. Phase 10.68 added descriptor-parameterized float
+writers so native `eprint(float)` uses the same `%g` formatter as `print`,
+with stderr parity in `tests/native/eprint.pcy`. Phase 10.69 added
+`std/array.pcy` with int/string contains, index_of, sum, copy, reverse, and
+concat, exercised through the reference pipeline, the Percy-written
+loader/checker/generator pipeline, and the native backend. Phase 10.70 added
+`std/io.pcy` with typed file, line, byte, directory, and path wrappers,
+exercised through the same three pipelines. Phase 10.71 added `std/map.pcy`
+with string-keyed get_or, keys, sorted keys, values, merge, and copy helpers,
+also exercised through all three pipelines. Phase 10.72 made `purr fmt` accept
+multiple paths and directory trees with sorted `.pcy` traversal and aggregated
+`--check`. Phase 10.73 added `purr doc`, which prints deterministic Markdown
+for one file's public declarations with signature rendering and adjacent `//`
+descriptions. Phase 10.74 clarified `purr test` reporting with ok/FAIL lines,
+labeled failure streams, totals, verdicts, `--list`, and a substring filter.
+Phase 10.75 made `purr doc` project-wide: sorted `.pcy` discovery, mirrored
+`.md` files, an `index.md`, and `-o`/default `docs` output. Phase 10.76 added
+glob and exclusion selection plus `// purr:skip` markers to `purr test`, with
+passed/failed/skipped totals. Phase 10.77 added source excerpts, carets, and
+kind-level note/help lines to `purr build` and `purr run` diagnostics. Phase
+10.78 extended the renderer to positioned native-lowering failures and labeled
+internal scene/selection/assembly failures. Phase 10.79 added full-span and
+related-span diagnostics with candidate-name replacement text. Phase 10.80
+replaced the native map's linear lookup with an open-addressed hash index,
+cutting the 4,000-key lookup benchmark from 343/384 ms to 4/5 ms. Phase 10.81
+added selector peepholes that shrank the self-built compiler by 7.6% and a
+compiled benchmark binary by 10.8% without a measurable time regression.
+SHA-384/512, chain building, TLS, server sockets, and a hosted registry remain,
+and network work is frozen in favor of the offline core.
 
 ## Roadmap
 
