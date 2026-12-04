@@ -1,0 +1,460 @@
+// std/crypto.pcy - symmetric key-derivation primitives over std/sha256.
+//
+// This module is part of the standard library and is licensed MIT. It provides
+// HMAC-SHA256, HKDF-SHA256, constant-time comparison, and hex helpers. These
+// are the first TLS prerequisites; certificate parsing and AEAD are not here
+// yet. Raw byte sequences use byte[] because Percy strings cannot hold NUL.
+
+import "sha256.pcy";
+
+fn crypto_hex_digit(int value) -> string {
+    return substring("0123456789abcdef", value, value + 1);
+}
+
+fn crypto_hex_value(int octet) -> int {
+    if (octet >= 48 && octet <= 57) {
+        return octet - 48;
+    }
+    if (octet >= 97 && octet <= 102) {
+        return octet - 87;
+    }
+    if (octet >= 65 && octet <= 70) {
+        return octet - 55;
+    }
+    return -1;
+}
+
+// crypto_hex encodes bytes as lowercase hex.
+public fn crypto_hex(byte[] data) -> string {
+    string result = "";
+    int index = 0;
+    while (index < length(data)) {
+        int value = int_from_byte(data[index]);
+        result += crypto_hex_digit((value >> 4) & 15) + crypto_hex_digit(value & 15);
+        index++;
+    }
+    return result;
+}
+
+// crypto_from_hex decodes lowercase or uppercase hex. Invalid or odd-length
+// input yields an empty array.
+public fn crypto_from_hex(string text) -> byte[] {
+    if (length(text) % 2 != 0) {
+        return new byte[0];
+    }
+    byte[] bytes = new byte[length(text) / 2];
+    int index = 0;
+    int position = 0;
+    while (index < length(text)) {
+        int high = crypto_hex_value(text[index]);
+        int low = crypto_hex_value(text[index + 1]);
+        if (high < 0 || low < 0) {
+            return new byte[0];
+        }
+        bytes[position] = byte_from_int(high * 16 + low);
+        position++;
+        index += 2;
+    }
+    return bytes;
+}
+
+fn crypto_copy(byte[] destination, int offset, byte[] source) {
+    int index = 0;
+    while (index < length(source)) {
+        destination[offset + index] = source[index];
+        index++;
+    }
+}
+
+// hmac_sha256 returns HMAC-SHA256(key, message) as 32 bytes. The key is
+// hashed when it is longer than the 64-byte block size.
+public fn hmac_sha256(byte[] key, byte[] message) -> byte[] {
+    byte[] block = new byte[64];
+    if (length(key) > 64) {
+        crypto_copy(block, 0, sha256_bytes(key));
+    } else {
+        crypto_copy(block, 0, key);
+    }
+
+    byte[] inner = new byte[64 + length(message)];
+    int index = 0;
+    while (index < 64) {
+        inner[index] = byte_from_int(int_from_byte(block[index]) ^ 54); // 0x36
+        index++;
+    }
+    crypto_copy(inner, 64, message);
+    byte[] inner_digest = sha256_bytes(inner);
+
+    byte[] outer = new byte[64 + 32];
+    index = 0;
+    while (index < 64) {
+        outer[index] = byte_from_int(int_from_byte(block[index]) ^ 92); // 0x5c
+        index++;
+    }
+    crypto_copy(outer, 64, inner_digest);
+    return sha256_bytes(outer);
+}
+
+// hmac_sha256_hex is hmac_sha256 over text with a hex result.
+public fn hmac_sha256_hex(string key, string message) -> string {
+    return crypto_hex(hmac_sha256(string_to_bytes(key), string_to_bytes(message)));
+}
+
+// constant_time_equal compares two byte arrays without an early exit.
+public fn constant_time_equal(byte[] left, byte[] right) -> bool {
+    if (length(left) != length(right)) {
+        return false;
+    }
+    int difference = 0;
+    int index = 0;
+    while (index < length(left)) {
+        difference = difference | (int_from_byte(left[index]) ^ int_from_byte(right[index]));
+        index++;
+    }
+    return difference == 0;
+}
+
+// hkdf_sha256 implements RFC 5869 extract-and-expand. An empty salt means
+// HashLen zero bytes. A length above 255*32 or below zero yields an empty
+// array.
+public fn hkdf_sha256(byte[] ikm, byte[] salt, byte[] info, int size) -> byte[] {
+    if (size <= 0 || size > 255 * 32) {
+        return new byte[0];
+    }
+    byte[] effective_salt = salt;
+    if (length(salt) == 0) {
+        effective_salt = new byte[32];
+    }
+    byte[] prk = hmac_sha256(effective_salt, ikm);
+
+    byte[] output = new byte[size];
+    byte[] previous = new byte[0];
+    int offset = 0;
+    int counter = 1;
+    while (offset < size) {
+        byte[] input = new byte[length(previous) + length(info) + 1];
+        crypto_copy(input, 0, previous);
+        crypto_copy(input, length(previous), info);
+        input[length(input) - 1] = byte_from_int(counter);
+        previous = hmac_sha256(prk, input);
+
+        int remaining = size - offset;
+        int take = 32;
+        if (remaining < take) {
+            take = remaining;
+        }
+        crypto_copy(output, offset, substring_bytes(previous, 0, take));
+        offset += take;
+        counter++;
+    }
+    return output;
+}
+
+// hkdf_sha256_hex is hkdf_sha256 over text inputs with a hex result.
+public fn hkdf_sha256_hex(string ikm, string salt, string info, int size) -> string {
+    return crypto_hex(hkdf_sha256(string_to_bytes(ikm), string_to_bytes(salt),
+        string_to_bytes(info), size));
+}
+
+fn substring_bytes(byte[] data, int start, int end) -> byte[] {
+    byte[] result = new byte[end - start];
+    int index = start;
+    while (index < end) {
+        result[index - start] = data[index];
+        index++;
+    }
+    return result;
+}
+
+// ---------------------------------------------------------------------------
+// ChaCha20-Poly1305 AEAD (RFC 8439)
+//
+// The construction is branch-free with respect to key, nonce, and message
+// bytes: every mask is arithmetic, so the same instructions run for every
+// input. That matters because this is the first authenticating primitive the
+// TLS client will use.
+
+public union AeadResult {
+    Ok { byte[] data; }
+    Failed { string message; }
+}
+
+fn crypto_mask32() -> int {
+    return 4294967295;
+}
+
+fn crypto_load32(byte[] data, int offset) -> int {
+    return int_from_byte(data[offset]) |
+        (int_from_byte(data[offset + 1]) << 8) |
+        (int_from_byte(data[offset + 2]) << 16) |
+        (int_from_byte(data[offset + 3]) << 24);
+}
+
+fn crypto_store32(byte[] data, int offset, int value) {
+    data[offset] = byte_from_int(value & 255);
+    data[offset + 1] = byte_from_int((value >> 8) & 255);
+    data[offset + 2] = byte_from_int((value >> 16) & 255);
+    data[offset + 3] = byte_from_int((value >> 24) & 255);
+}
+
+fn crypto_rotl32(int value, int count) -> int {
+    return ((value << count) | (value >> (32 - count))) & crypto_mask32();
+}
+
+fn crypto_quarter_round(int[] state, int a, int b, int c, int d) {
+    int mask = crypto_mask32();
+    state[a] = (state[a] + state[b]) & mask;
+    state[d] = crypto_rotl32(state[d] ^ state[a], 16);
+    state[c] = (state[c] + state[d]) & mask;
+    state[b] = crypto_rotl32(state[b] ^ state[c], 12);
+    state[a] = (state[a] + state[b]) & mask;
+    state[d] = crypto_rotl32(state[d] ^ state[a], 8);
+    state[c] = (state[c] + state[d]) & mask;
+    state[b] = crypto_rotl32(state[b] ^ state[c], 7);
+}
+
+// chacha20_block writes one 64-byte keystream block.
+fn chacha20_block(byte[] key, int counter, byte[] nonce, byte[] output) {
+    int[] state = new int[16];
+    state[0] = 1634760805; // "expa"
+    state[1] = 857760878;  // "nd 3"
+    state[2] = 2036477234; // "2-by"
+    state[3] = 1797285236; // "te k"
+    int index = 0;
+    while (index < 8) {
+        state[4 + index] = crypto_load32(key, index * 4);
+        index++;
+    }
+    state[12] = counter;
+    state[13] = crypto_load32(nonce, 0);
+    state[14] = crypto_load32(nonce, 4);
+    state[15] = crypto_load32(nonce, 8);
+
+    int[] working = new int[16];
+    index = 0;
+    while (index < 16) {
+        working[index] = state[index];
+        index++;
+    }
+    int round = 0;
+    while (round < 10) {
+        crypto_quarter_round(working, 0, 4, 8, 12);
+        crypto_quarter_round(working, 1, 5, 9, 13);
+        crypto_quarter_round(working, 2, 6, 10, 14);
+        crypto_quarter_round(working, 3, 7, 11, 15);
+        crypto_quarter_round(working, 0, 5, 10, 15);
+        crypto_quarter_round(working, 1, 6, 11, 12);
+        crypto_quarter_round(working, 2, 7, 8, 13);
+        crypto_quarter_round(working, 3, 4, 9, 14);
+        round++;
+    }
+    index = 0;
+    while (index < 16) {
+        crypto_store32(output, index * 4, (working[index] + state[index]) & crypto_mask32());
+        index++;
+    }
+}
+
+// chacha20_xor applies the ChaCha20 keystream starting at counter.
+public fn chacha20_xor(byte[] key, byte[] nonce, int counter, byte[] input) -> byte[] {
+    byte[] output = new byte[length(input)];
+    byte[] block = new byte[64];
+    int offset = 0;
+    int current = counter;
+    while (offset < length(input)) {
+        chacha20_block(key, current, nonce, block);
+        int index = 0;
+        while (index < 64 && offset + index < length(input)) {
+            output[offset + index] = byte_from_int(
+                int_from_byte(input[offset + index]) ^ int_from_byte(block[index]));
+            index++;
+        }
+        offset += 64;
+        current++;
+    }
+    return output;
+}
+
+// poly1305 computes the one-time authenticator over message.
+public fn poly1305(byte[] key, byte[] message) -> byte[] {
+    int mask26 = 67108863;
+    int r0 = crypto_load32(key, 0) & mask26;
+    int r1 = (crypto_load32(key, 3) >> 2) & 67108611;
+    int r2 = (crypto_load32(key, 6) >> 4) & 67092735;
+    int r3 = (crypto_load32(key, 9) >> 6) & 66076671;
+    int r4 = (crypto_load32(key, 12) >> 8) & 1048575;
+
+    int s1 = r1 * 5;
+    int s2 = r2 * 5;
+    int s3 = r3 * 5;
+    int s4 = r4 * 5;
+
+    int h0 = 0;
+    int h1 = 0;
+    int h2 = 0;
+    int h3 = 0;
+    int h4 = 0;
+
+    byte[] block = new byte[16];
+    int offset = 0;
+    while (offset < length(message)) {
+        int index = 0;
+        while (index < 16) {
+            block[index] = byte_from_int(0);
+            index++;
+        }
+        int remaining = length(message) - offset;
+        int take = 16;
+        int high = 1 << 24;
+        if (remaining < 16) {
+            take = remaining;
+            high = 0;
+        }
+        index = 0;
+        while (index < take) {
+            block[index] = message[offset + index];
+            index++;
+        }
+
+        h0 += crypto_load32(block, 0) & mask26;
+        h1 += (crypto_load32(block, 3) >> 2) & mask26;
+        h2 += (crypto_load32(block, 6) >> 4) & mask26;
+        h3 += (crypto_load32(block, 9) >> 6) & mask26;
+        h4 += (crypto_load32(block, 12) >> 8) | high;
+
+        int d0 = h0 * r0 + h1 * s4 + h2 * s3 + h3 * s2 + h4 * s1;
+        int d1 = h0 * r1 + h1 * r0 + h2 * s4 + h3 * s3 + h4 * s2;
+        int d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s4 + h4 * s3;
+        int d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s4;
+        int d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0;
+
+        int carry = d0 >> 26;
+        h0 = d0 & mask26;
+        d1 += carry;
+        carry = d1 >> 26;
+        h1 = d1 & mask26;
+        d2 += carry;
+        carry = d2 >> 26;
+        h2 = d2 & mask26;
+        d3 += carry;
+        carry = d3 >> 26;
+        h3 = d3 & mask26;
+        d4 += carry;
+        carry = d4 >> 26;
+        h4 = d4 & mask26;
+        h0 += carry * 5;
+        carry = h0 >> 26;
+        h0 = h0 & mask26;
+        h1 += carry;
+
+        offset += take;
+    }
+
+    int g0 = h0 + 5;
+    int carry = g0 >> 26;
+    g0 = g0 & mask26;
+    int g1 = h1 + carry;
+    carry = g1 >> 26;
+    g1 = g1 & mask26;
+    int g2 = h2 + carry;
+    carry = g2 >> 26;
+    g2 = g2 & mask26;
+    int g3 = h3 + carry;
+    carry = g3 >> 26;
+    g3 = g3 & mask26;
+    int g4 = h4 + carry - (1 << 26);
+
+    int select_g = ~(g4 >> 63);
+    int select_h = ~select_g;
+    h0 = (h0 & select_h) | (g0 & select_g);
+    h1 = (h1 & select_h) | (g1 & select_g);
+    h2 = (h2 & select_h) | (g2 & select_g);
+    h3 = (h3 & select_h) | (g3 & select_g);
+    h4 = (h4 & select_h) | (g4 & select_g);
+
+    int mask32 = crypto_mask32();
+    int f0 = (h0 | (h1 << 26)) & mask32;
+    int f1 = ((h1 >> 6) | (h2 << 20)) & mask32;
+    int f2 = ((h2 >> 12) | (h3 << 14)) & mask32;
+    int f3 = ((h3 >> 18) | (h4 << 8)) & mask32;
+
+    f0 += crypto_load32(key, 16);
+    f1 += crypto_load32(key, 20) + (f0 >> 32);
+    f0 = f0 & mask32;
+    f2 += crypto_load32(key, 24) + (f1 >> 32);
+    f1 = f1 & mask32;
+    f3 += crypto_load32(key, 28) + (f2 >> 32);
+    f2 = f2 & mask32;
+    f3 = f3 & mask32;
+
+    byte[] tag = new byte[16];
+    crypto_store32(tag, 0, f0);
+    crypto_store32(tag, 4, f1);
+    crypto_store32(tag, 8, f2);
+    crypto_store32(tag, 12, f3);
+    return tag;
+}
+
+fn crypto_aead_mac_data(byte[] aad, byte[] ciphertext) -> byte[] {
+    int aad_padded = ((length(aad) + 15) / 16) * 16;
+    int ciphertext_padded = ((length(ciphertext) + 15) / 16) * 16;
+    byte[] data = new byte[aad_padded + ciphertext_padded + 16];
+    crypto_copy(data, 0, aad);
+    crypto_copy(data, aad_padded, ciphertext);
+    int base = aad_padded + ciphertext_padded;
+    int aad_size = length(aad);
+    int ciphertext_size = length(ciphertext);
+    crypto_store32(data, base, aad_size & crypto_mask32());
+    crypto_store32(data, base + 4, (aad_size >> 32) & crypto_mask32());
+    crypto_store32(data, base + 8, ciphertext_size & crypto_mask32());
+    crypto_store32(data, base + 12, (ciphertext_size >> 32) & crypto_mask32());
+    return data;
+}
+
+fn crypto_aead_tag(byte[] key, byte[] nonce, byte[] aad, byte[] ciphertext) -> byte[] {
+    byte[] block = new byte[64];
+    chacha20_block(key, 0, nonce, block);
+    byte[] poly_key = new byte[32];
+    crypto_copy(poly_key, 0, substring_bytes(block, 0, 32));
+    return poly1305(poly_key, crypto_aead_mac_data(aad, ciphertext));
+}
+
+// chacha20_poly1305_encrypt returns ciphertext followed by the 16-byte tag.
+public fn chacha20_poly1305_encrypt(byte[] key, byte[] nonce, byte[] aad,
+    byte[] plaintext) -> AeadResult {
+    if (length(key) != 32) {
+        return AeadResult.Failed { message = "invalid key length" };
+    }
+    if (length(nonce) != 12) {
+        return AeadResult.Failed { message = "invalid nonce length" };
+    }
+    byte[] ciphertext = chacha20_xor(key, nonce, 1, plaintext);
+    byte[] tag = crypto_aead_tag(key, nonce, aad, ciphertext);
+    byte[] output = new byte[length(ciphertext) + 16];
+    crypto_copy(output, 0, ciphertext);
+    crypto_copy(output, length(ciphertext), tag);
+    return AeadResult.Ok { data = output };
+}
+
+// chacha20_poly1305_decrypt authenticates and decrypts ciphertext, which must
+// carry the 16-byte tag at its end.
+public fn chacha20_poly1305_decrypt(byte[] key, byte[] nonce, byte[] aad,
+    byte[] ciphertext) -> AeadResult {
+    if (length(key) != 32) {
+        return AeadResult.Failed { message = "invalid key length" };
+    }
+    if (length(nonce) != 12) {
+        return AeadResult.Failed { message = "invalid nonce length" };
+    }
+    if (length(ciphertext) < 16) {
+        return AeadResult.Failed { message = "ciphertext is too short" };
+    }
+    int body_size = length(ciphertext) - 16;
+    byte[] body = substring_bytes(ciphertext, 0, body_size);
+    byte[] provided = substring_bytes(ciphertext, body_size, length(ciphertext));
+    byte[] expected = crypto_aead_tag(key, nonce, aad, body);
+    if (!constant_time_equal(provided, expected)) {
+        return AeadResult.Failed { message = "authentication tag mismatch" };
+    }
+    return AeadResult.Ok { data = chacha20_xor(key, nonce, 1, body) };
+}

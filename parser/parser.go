@@ -2,6 +2,7 @@ package parser
 
 import (
 	"fmt"
+	"strconv"
 
 	"percy/lexer"
 )
@@ -67,6 +68,10 @@ type parser struct {
 	tokens []lexer.Token
 	pos    int
 	eof    lexer.Token
+
+	// forEachCount numbers the hidden locals a for-in statement lowers to, so
+	// each desugared loop has unique names within its function.
+	forEachCount int
 }
 
 // peek returns the current token without consuming it. Reading past the end
@@ -817,6 +822,10 @@ func (p *parser) parseFor() (Stmt, error) {
 
 	statement := &ForStmt{At: positionOf(keyword)}
 
+	if p.startsForEach() {
+		return p.parseForEach(keyword)
+	}
+
 	if p.peek().Kind != lexer.Semicolon {
 		initializer, err := p.parseForInit()
 		if err != nil {
@@ -859,8 +868,123 @@ func (p *parser) parseFor() (Stmt, error) {
 	return statement, nil
 }
 
-// parseForInit parses the initializer clause of a for loop, which may be a
-// variable declaration or an expression.
+// startsForEach reports whether the upcoming loop header is a for-in header,
+// "for (ElementType name in collection)", rather than a C-style header.
+func (p *parser) startsForEach() bool {
+	if !isTypeKeyword(p.peek().Kind) && p.peek().Kind != lexer.Ident {
+		return false
+	}
+	offset := 1
+	for p.peekAt(offset).Kind == lexer.LBracket && p.peekAt(offset+1).Kind == lexer.RBracket {
+		offset += 2
+	}
+	return p.peekAt(offset).Kind == lexer.Ident && p.peekAt(offset+1).Kind == lexer.In
+}
+
+// parseForEach parses "for (ElementType name in collection) { ... }" and
+// lowers it to an ordinary C-style loop over a hidden array temporary:
+//
+//	{
+//	    ElementType[] __pcy_for_iter_N = collection;
+//	    for (int __pcy_for_index_N = 0;
+//	         __pcy_for_index_N < $array_length(__pcy_for_iter_N);
+//	         __pcy_for_index_N++) {
+//	        ElementType name = __pcy_for_iter_N[__pcy_for_index_N];
+//	        ... body ...
+//	    }
+//	}
+//
+// The collection is evaluated once, and break/continue keep their ordinary
+// meaning because the lowered loop is an ordinary for. `$array_length` is a
+// compiler-only builtin alias, so a user-declared `length` cannot change the
+// loop's bound.
+func (p *parser) parseForEach(keyword lexer.Token) (Stmt, error) {
+	at := positionOf(keyword)
+	elementType, err := p.parseType()
+	if err != nil {
+		return nil, err
+	}
+	name, err := p.expect(lexer.Ident, "a loop variable name", "after the element type")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(lexer.In, "'in'", "after the loop variable"); err != nil {
+		return nil, err
+	}
+	collection, err := p.parseExpression()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(lexer.RParen, "')'", "after the for-in collection"); err != nil {
+		return nil, err
+	}
+	body, err := p.parseBlock()
+	if err != nil {
+		return nil, err
+	}
+
+	p.forEachCount++
+	suffix := strconv.Itoa(p.forEachCount)
+	iterName := "__pcy_for_iter_" + suffix
+	indexName := "__pcy_for_index_" + suffix
+	iterIdentifier := func() Expr { return &Identifier{At: at, Name: iterName} }
+	indexIdentifier := func() Expr { return &Identifier{At: at, Name: indexName} }
+
+	iterItems := &CallExpr{
+		OpenParen: at,
+		Callee:    &Identifier{At: at, Name: "$iter_items"},
+		Arguments: []Expr{collection},
+	}
+	temporary := &VarDeclStmt{
+		At:          elementType.Pos(),
+		Name:        iterName,
+		Type:        &TypeRef{At: elementType.Pos(), Element: elementType},
+		Initializer: iterItems,
+	}
+	index := &VarDeclStmt{
+		At:          at,
+		Name:        indexName,
+		Type:        &TypeRef{At: at, Name: "int"},
+		Initializer: &IntLiteral{At: at, Text: "0"},
+	}
+	length := &CallExpr{
+		OpenParen: at,
+		Callee:    &Identifier{At: at, Name: "$array_length"},
+		Arguments: []Expr{iterIdentifier()},
+	}
+	condition := &BinaryExpr{
+		OperatorAt: at,
+		Operator:   "<",
+		Left:       indexIdentifier(),
+		Right:      length,
+	}
+	increment := &UnaryExpr{
+		OperatorAt: at,
+		Operator:   "++",
+		Operand:    indexIdentifier(),
+		Postfix:    true,
+	}
+	value := &VarDeclStmt{
+		At:   elementType.Pos(),
+		Name: name.Text,
+		Type: elementType,
+		Initializer: &IndexExpr{
+			At:     at,
+			Target: iterIdentifier(),
+			Index:  indexIdentifier(),
+		},
+	}
+	body.Statements = append([]Stmt{value}, body.Statements...)
+	loop := &ForStmt{
+		At:        at,
+		Init:      index,
+		Condition: condition,
+		Increment: increment,
+		Body:      body,
+	}
+	return &BlockStmt{At: at, Statements: []Stmt{temporary, loop}}, nil
+}
+
 func (p *parser) parseForInit() (Stmt, error) {
 	if p.startsVariableDeclaration() {
 		return p.parseVarDecl()
@@ -1071,14 +1195,32 @@ func (p *parser) parsePostfix() (Expr, error) {
 
 		case lexer.LBracket:
 			bracket := p.advance()
-			index, err := p.parseExpression()
+			target := expression
+			start, err := p.parseExpression()
 			if err != nil {
 				return nil, err
+			}
+			if p.peek().Kind == lexer.DotDot {
+				p.advance() // '..'
+				end, err := p.parseExpression()
+				if err != nil {
+					return nil, err
+				}
+				if _, err := p.expect(lexer.RBracket, "']'", "after the slice range"); err != nil {
+					return nil, err
+				}
+				callee := &Identifier{At: positionOf(bracket), Name: "$array_slice"}
+				expression = &CallExpr{
+					OpenParen: positionOf(bracket),
+					Callee:    callee,
+					Arguments: []Expr{target, start, end},
+				}
+				continue
 			}
 			if _, err := p.expect(lexer.RBracket, "']'", "after the index expression"); err != nil {
 				return nil, err
 			}
-			expression = &IndexExpr{At: positionOf(bracket), Target: expression, Index: index}
+			expression = &IndexExpr{At: positionOf(bracket), Target: target, Index: start}
 
 		case lexer.Inc, lexer.Dec:
 			operator := p.advance()
@@ -1201,6 +1343,18 @@ func (p *parser) parseNew() (Expr, error) {
 		return nil, err
 	}
 
+	if p.peek().Kind == lexer.LBrace {
+		if element.Element == nil {
+			return nil, p.errorAt(p.peek(), "an array literal needs an array element type such as int[]")
+		}
+		p.advance() // '{'
+		elements, err := p.parseArrayElements()
+		if err != nil {
+			return nil, err
+		}
+		return &NewArrayExpr{At: positionOf(keyword), Element: element.Element, Elements: elements, Literal: true}, nil
+	}
+
 	if _, err := p.expect(lexer.LBracket, "'['", "after the array element type"); err != nil {
 		return nil, err
 	}
@@ -1213,6 +1367,32 @@ func (p *parser) parseNew() (Expr, error) {
 	}
 
 	return &NewArrayExpr{At: positionOf(keyword), Element: element, Length: length}, nil
+}
+
+// parseArrayElements parses the comma-separated values of an array literal up to
+// but not including the closing brace. An empty literal has no values.
+func (p *parser) parseArrayElements() ([]Expr, error) {
+	var elements []Expr
+	if p.peek().Kind == lexer.RBrace {
+		p.advance()
+		return elements, nil
+	}
+	for {
+		element, err := p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+		elements = append(elements, element)
+		if p.peek().Kind == lexer.Comma {
+			p.advance()
+			continue
+		}
+		break
+	}
+	if _, err := p.expect(lexer.RBrace, "'}'", "after the array literal"); err != nil {
+		return nil, err
+	}
+	return elements, nil
 }
 
 // parseStructLiteral parses a struct literal expression, "Name { field = value,

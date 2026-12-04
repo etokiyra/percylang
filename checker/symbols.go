@@ -113,6 +113,15 @@ const (
 	// BuiltinMapHas reports whether a map contains a key.
 	BuiltinMapHas
 
+	// BuiltinMapRemove deletes a map entry and reports whether it existed.
+	BuiltinMapRemove
+
+	// BuiltinArraySlice copies an array range into a fresh array.
+	BuiltinArraySlice
+
+	// BuiltinIterItems yields the array a for-in statement iterates.
+	BuiltinIterItems
+
 	// BuiltinSubstring returns a byte range of a string.
 	BuiltinSubstring
 

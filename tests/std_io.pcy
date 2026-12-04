@@ -1,0 +1,123 @@
+import "std/io.pcy";
+
+fn show_lines(IoNames result) {
+    match (result) {
+        Ok(lines) {
+            int index = 0;
+            while (index < length(lines)) {
+                print(lines[index]);
+                index++;
+            }
+            print("--");
+        }
+        Failed(message) {
+            print("lines failed");
+        }
+    }
+}
+
+fn main() {
+    match (write_text("io_note.txt", "alpha\nbeta\n")) {
+        Ok(done) { print("wrote", done); }
+        Failed(message) { print("write failed"); }
+    }
+    match (read_text("io_note.txt")) {
+        Ok(text) { print("read", length(text)); }
+        Failed(message) { print("read failed"); }
+    }
+    show_lines(read_lines("io_note.txt"));
+
+    match (write_lines("io_lines.txt", new string[] { "x", "", "z" })) {
+        Ok(done) { print("lines wrote", done); }
+        Failed(message) { print("lines write failed"); }
+    }
+    match (read_text("io_lines.txt")) {
+        Ok(text) { print("lines read", length(text)); }
+        Failed(message) { print("lines read failed"); }
+    }
+    show_lines(read_lines("io_lines.txt"));
+
+    match (write_bytes("io_bytes.txt", string_to_bytes("raw"))) {
+        Ok(done) { print("bytes wrote", done); }
+        Failed(message) { print("bytes write failed"); }
+    }
+    match (read_text("io_bytes.txt")) {
+        Ok(text) { print("bytes read", text); }
+        Failed(message) { print("bytes read failed"); }
+    }
+
+    match (write_text("io_empty.txt", "")) {
+        Ok(done) { print("empty wrote", done); }
+        Failed(message) { print("empty write failed"); }
+    }
+    match (read_text("io_empty.txt")) {
+        Ok(text) { print("empty read", length(text)); }
+        Failed(message) { print("empty read failed"); }
+    }
+    match (read_lines("io_empty.txt")) {
+        Ok(lines) { print("empty lines", length(lines)); }
+        Failed(message) { print("empty lines failed"); }
+    }
+
+    print("exists file", exists("io_note.txt"));
+    print("exists missing", exists("io_missing.txt"));
+    match (info("io_note.txt")) {
+        Ok(found) {
+            print("info file", found.exists, found.is_file, found.is_directory, found.size);
+        }
+        Failed(message) { print("info failed"); }
+    }
+    match (info("io_missing.txt")) {
+        Ok(found) {
+            print("info missing", found.exists, found.is_file, found.is_directory, found.size);
+        }
+        Failed(message) { print("info missing failed"); }
+    }
+
+    match (make_directory("io_dir")) {
+        Ok(done) { print("mkdir", done); }
+        Failed(message) { print("mkdir failed"); }
+    }
+    match (make_directory("io_dir")) {
+        Ok(done) { print("mkdir again", done); }
+        Failed(message) { print("mkdir again failed"); }
+    }
+    match (write_text("io_dir/inner.txt", "inner")) {
+        Ok(done) { print("inner wrote", done); }
+        Failed(message) { print("inner write failed"); }
+    }
+    show_lines(read_lines("io_dir/inner.txt"));
+    match (list_directory("io_dir")) {
+        Ok(names) { print("names", length(names), names[0]); }
+        Failed(message) { print("names failed"); }
+    }
+    match (list_directory("io_missing")) {
+        Ok(names) { print("missing names", length(names)); }
+        Failed(message) { print("missing names failed"); }
+    }
+
+    print("size file", file_size("io_note.txt"));
+    print("size missing", file_size("io_missing.txt"));
+
+    match (current_directory()) {
+        Ok(path) { print("cwd", length(path) > 0); }
+        Failed(message) { print("cwd failed"); }
+    }
+
+    match (read_text("io_missing.txt")) {
+        Ok(text) { print("missing read", text); }
+        Failed(message) { print("missing read failed"); }
+    }
+    match (write_text("io_no_dir/x.txt", "y")) {
+        Ok(done) { print("bad write", done); }
+        Failed(message) { print("bad write failed"); }
+    }
+
+    match (remove_path("io_dir/inner.txt")) { Ok(ignored) { } Failed(message) { print("cleanup inner failed"); } }
+    match (remove_path("io_dir")) { Ok(ignored) { } Failed(message) { print("cleanup dir failed"); } }
+    match (remove_path("io_note.txt")) { Ok(ignored) { } Failed(message) { print("cleanup note failed"); } }
+    match (remove_path("io_lines.txt")) { Ok(ignored) { } Failed(message) { print("cleanup lines failed"); } }
+    match (remove_path("io_bytes.txt")) { Ok(ignored) { } Failed(message) { print("cleanup bytes failed"); } }
+    match (remove_path("io_empty.txt")) { Ok(ignored) { } Failed(message) { print("cleanup empty failed"); } }
+    print("exists after cleanup", exists("io_note.txt"));
+}

@@ -1,0 +1,364 @@
+// purr/bundle.pcy - the text package bundle used by the HTTP registry.
+//
+// A bundle is a deterministic text encoding of one package directory:
+//
+//     purr-bundle=1
+//     name=demo
+//     version=1.0.0
+//     file=purr.toml
+//     length=42
+//     data=5b7061636b6167655d...
+//     file=src/lib.pcy
+//     ...
+//
+// Paths are relative, slash-separated, and must not escape the package root.
+// File bytes are hex-encoded so the bundle is text and survives Percy's
+// NUL-free string representation. Packages are source-only; binary payloads
+// containing NUL are not representable yet.
+
+public struct BundleFile {
+    string path;
+    string data;
+}
+
+public union BundleResult {
+    Ok { string name; string version; string text; BundleFile[] files; int count; }
+    Failed { string message; }
+}
+
+fn bundle_hex_digit(int value) -> string {
+    return substring("0123456789abcdef", value, value + 1);
+}
+
+fn bundle_hex_value(int octet) -> int {
+    if (octet >= 48 && octet <= 57) { return octet - 48; }
+    if (octet >= 97 && octet <= 102) { return octet - 87; }
+    if (octet >= 65 && octet <= 70) { return octet - 55; }
+    return -1;
+}
+
+fn bundle_hex_encode(string data) -> string {
+    string result = "";
+    int index = 0;
+    while (index < length(data)) {
+        int octet = data[index];
+        result += bundle_hex_digit((octet / 16) & 15) + bundle_hex_digit(octet & 15);
+        index++;
+    }
+    return result;
+}
+
+fn bundle_hex_decode(string text) -> string {
+    if (length(text) % 2 != 0) {
+        return "";
+    }
+    byte[] bytes = new byte[length(text) / 2];
+    int index = 0;
+    int position = 0;
+    while (index < length(text)) {
+        int high = bundle_hex_value(text[index]);
+        int low = bundle_hex_value(text[index + 1]);
+        if (high < 0 || low < 0) {
+            return "";
+        }
+        bytes[position] = byte_from_int(high * 16 + low);
+        position++;
+        index += 2;
+    }
+    return bytes_to_string(bytes);
+}
+
+fn bundle_path_ok(string path) -> bool {
+    if (path == "" || path[0] == 47 || path[0] == 92) {
+        return false;
+    }
+    int component_start = 0;
+    int index = 0;
+    while (index <= length(path)) {
+        if (index == length(path) || path[index] == 47) {
+            string component = substring(path, component_start, index);
+            if (component == "" || component == "." || component == "..") {
+                return false;
+            }
+            component_start = index + 1;
+        }
+        index++;
+    }
+    return true;
+}
+
+fn bundle_add(string name, string version, string root, string relative, BundleFile[] files) -> string {
+    string full = root;
+    if (relative != "") {
+        full = root + "/" + relative;
+    }
+    match (try_file_info(full)) {
+        Missing {
+            return "package file is missing: " + relative;
+        }
+        Failed(message) {
+            return message;
+        }
+        Ok(is_file, is_directory, is_symlink, executable, size) {
+            if (is_symlink) {
+                return "package contains a symbolic link: " + relative;
+            }
+            if (is_directory) {
+                match (try_list_directory(full)) {
+                    Failed(message) {
+                        return message;
+                    }
+                    Ok(names) {
+                        int index = 0;
+                        while (index < length(names)) {
+                            string child = names[index];
+                            string child_relative = child;
+                            if (relative != "") {
+                                child_relative = relative + "/" + child;
+                            }
+                            string error = bundle_add(name, version, root, child_relative, files);
+                            if (error != "") {
+                                return error;
+                            }
+                            index++;
+                        }
+                    }
+                }
+            } else if (is_file) {
+                if (relative != "") {
+                    string data = "";
+                    match (try_read_file(full)) {
+                        Failed(message) {
+                            return message;
+                        }
+                        Ok(text) {
+                            data = text;
+                        }
+                    }
+                    push(files, BundleFile { path = relative, data = data });
+                }
+            }
+        }
+    }
+    return "";
+}
+
+// make_bundle encodes a package directory into the text bundle format.
+public fn make_bundle(string name, string version, string directory) -> BundleResult {
+    BundleFile[] files = new BundleFile[0];
+    string error = bundle_add(name, version, directory, "", files);
+    if (error != "") {
+        return BundleResult.Failed { message = error };
+    }
+    string text = "purr-bundle=1\nname=" + name + "\nversion=" + version + "\n";
+    int index = 0;
+    while (index < length(files)) {
+        text += "file=" + files[index].path + "\nlength=" + bundle_decimal(length(files[index].data)) +
+            "\ndata=" + bundle_hex_encode(files[index].data) + "\n";
+        index++;
+    }
+    return BundleResult.Ok { name = name, version = version, text = text, files = files, count = length(files) };
+}
+
+fn bundle_decimal(int value) -> string {
+    if (value == 0) {
+        return "0";
+    }
+    string result = "";
+    int remaining = value;
+    while (remaining > 0) {
+        int digit = remaining % 10;
+        result = substring("0123456789", digit, digit + 1) + result;
+        remaining = remaining / 10;
+    }
+    return result;
+}
+
+fn bundle_error(int line, string message) -> BundleResult {
+    return BundleResult.Failed {
+        message = "bundle:" + bundle_decimal(line) + ": " + message
+    };
+}
+
+// parse_bundle decodes a bundle and validates its name, paths, and lengths.
+public fn parse_bundle(string text) -> BundleResult {
+    string name = "";
+    string version = "";
+    BundleFile[] files = new BundleFile[0];
+    bool header_seen = false;
+    bool have_name = false;
+    bool have_version = false;
+    string current_path = "";
+    int current_length = -1;
+    bool in_file = false;
+
+    int start = 0;
+    int line_number = 1;
+    while (start <= length(text)) {
+        int end = start;
+        while (end < length(text) && text[end] != 10) {
+            end++;
+        }
+        string line = substring(text, start, end);
+        if (end > start && line[length(line) - 1] == 13) {
+            line = substring(line, 0, length(line) - 1);
+        }
+        if (line != "") {
+            if (line == "purr-bundle=1") {
+                if (header_seen) {
+                    return bundle_error(line_number, "duplicate header");
+                }
+                header_seen = true;
+            } else if (bundle_starts_with(line, "name=")) {
+                if (have_name) {
+                    return bundle_error(line_number, "duplicate name");
+                }
+                name = substring(line, 5, length(line));
+                have_name = true;
+            } else if (bundle_starts_with(line, "version=")) {
+                if (have_version) {
+                    return bundle_error(line_number, "duplicate version");
+                }
+                version = substring(line, 8, length(line));
+                have_version = true;
+            } else if (bundle_starts_with(line, "file=")) {
+                if (in_file) {
+                    return bundle_error(line_number, "file record is missing data");
+                }
+                current_path = substring(line, 5, length(line));
+                if (!bundle_path_ok(current_path)) {
+                    return bundle_error(line_number, "invalid file path");
+                }
+                current_length = -1;
+                in_file = true;
+            } else if (bundle_starts_with(line, "length=")) {
+                if (!in_file || current_length >= 0) {
+                    return bundle_error(line_number, "unexpected length");
+                }
+                string value = substring(line, 7, length(line));
+                if (value == "") {
+                    return bundle_error(line_number, "invalid length");
+                }
+                int total = 0;
+                int index = 0;
+                while (index < length(value)) {
+                    int octet = value[index];
+                    if (octet < 48 || octet > 57) {
+                        return bundle_error(line_number, "invalid length");
+                    }
+                    total = total * 10 + (octet - 48);
+                    index++;
+                }
+                current_length = total;
+            } else if (bundle_starts_with(line, "data=")) {
+                if (!in_file || current_length < 0) {
+                    return bundle_error(line_number, "unexpected data");
+                }
+                string decoded = bundle_hex_decode(substring(line, 5, length(line)));
+                if (decoded == "" && current_length != 0) {
+                    return bundle_error(line_number, "invalid hex data");
+                }
+                if (length(decoded) != current_length) {
+                    return bundle_error(line_number, "file length does not match data");
+                }
+                push(files, BundleFile { path = current_path, data = decoded });
+                in_file = false;
+                current_path = "";
+                current_length = -1;
+            } else {
+                return bundle_error(line_number, "unknown record");
+            }
+        }
+        if (end >= length(text)) {
+            break;
+        }
+        start = end + 1;
+        line_number++;
+    }
+
+    if (!header_seen) {
+        return BundleResult.Failed { message = "bundle: missing purr-bundle=1 header" };
+    }
+    if (!have_name || !have_version) {
+        return BundleResult.Failed { message = "bundle: missing name or version" };
+    }
+    if (in_file) {
+        return BundleResult.Failed { message = "bundle: incomplete file record" };
+    }
+    return BundleResult.Ok { name = name, version = version, text = "", files = files, count = length(files) };
+}
+
+fn bundle_starts_with(string value, string prefix) -> bool {
+    if (length(prefix) > length(value)) {
+        return false;
+    }
+    return substring(value, 0, length(prefix)) == prefix;
+}
+
+fn bundle_ensure_directory(string path) -> string {
+    match (try_file_info(path)) {
+        Missing {
+        }
+        Failed(message) {
+            return message;
+        }
+        Ok(is_file, is_directory, is_symlink, executable, size) {
+            if (is_directory) {
+                return "";
+            }
+            return path + " is not a directory";
+        }
+    }
+    match (try_create_directory(path)) {
+        Ok {
+            return "";
+        }
+        Failed(message) {
+            return message;
+        }
+    }
+}
+
+// extract_bundle writes every file under destination, creating parent
+// directories. It returns the empty string on success.
+public fn extract_bundle(BundleResult result, string destination) -> string {
+    match (result) {
+        Failed(message) {
+            return message;
+        }
+        Ok(name, version, text, files, count) {
+            string created = bundle_ensure_directory(destination);
+            if (created != "") {
+                return created;
+            }
+            int index = 0;
+            while (index < count) {
+                string path = files[index].path;
+                string parent = destination;
+                int start = 0;
+                int position = 0;
+                while (position < length(path)) {
+                    if (path[position] == 47) {
+                        parent = parent + "/" + substring(path, start, position);
+                        string error = bundle_ensure_directory(parent);
+                        if (error != "") {
+                            return error;
+                        }
+                        start = position + 1;
+                    }
+                    position++;
+                }
+                string file_path = destination + "/" + path;
+                match (try_write_file(file_path, files[index].data)) {
+                    Ok {
+                    }
+                    Failed(message) {
+                        return message;
+                    }
+                }
+                index++;
+            }
+            return name + " " + version;
+        }
+    }
+}

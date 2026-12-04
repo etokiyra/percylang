@@ -89,6 +89,9 @@ public fn builtin_kind_name(BuiltinKind kind) -> string {
         AddressOf { return "AddressOf"; }
         Syscall { return "Syscall"; }
         MapHas { return "MapHas"; }
+        MapRemove { return "MapRemove"; }
+        ArraySlice { return "ArraySlice"; }
+        IterItems { return "IterItems"; }
         Substring { return "Substring"; }
         IntFromByte { return "IntFromByte"; }
         ByteFromInt { return "ByteFromInt"; }
@@ -275,9 +278,17 @@ fn print_expression(SemanticModel model, int module_index, Expr expression) {
                 index++;
             }
         }
-        NewArray(node_id, at_token, element, length) {
+        NewArray(node_id, at_token, element, length, elements, element_count, literal) {
             print_type_ref(model, module_index, element);
-            print_expression(model, module_index, length);
+            if (literal) {
+                int index = 0;
+                while (index < element_count) {
+                    print_expression(model, module_index, elements[index]);
+                    index++;
+                }
+            } else {
+                print_expression(model, module_index, length);
+            }
         }
         NewMap(node_id, at_token, map_type) {
             print_type_ref(model, module_index, map_type);
@@ -390,7 +401,7 @@ fn expression_kind(Expr expression) -> string {
         Member(node_id, dot, receiver, member) { return "member"; }
         StructLiteral(node_id, type_ref, open_brace, fields, field_count) { return "struct-literal"; }
         VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) { return "variant-literal"; }
-        NewArray(node_id, at, element, length) { return "new-array"; }
+        NewArray(node_id, at, element, length, elements, element_count, literal) { return "new-array"; }
         NewMap(node_id, at, map_type) { return "new-map"; }
         Index(node_id, bracket, target, index) { return "index"; }
     }

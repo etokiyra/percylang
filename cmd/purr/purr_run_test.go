@@ -199,7 +199,12 @@ func TestPercyPurrRun(t *testing.T) {
 							pipeline, result.stderr, goResult.stderr)
 					}
 				default:
-					if result.stderr != goResult.stderr {
+					if testCase.prefixStderr != "" {
+						if diagnosticHeader(result.stderr) != diagnosticHeader(goResult.stderr) {
+							t.Errorf("%s: diagnostic header %q differs from Go %q",
+								pipeline, result.stderr, goResult.stderr)
+						}
+					} else if result.stderr != goResult.stderr {
 						t.Errorf("%s: stderr %q differs from Go %q",
 							pipeline, result.stderr, goResult.stderr)
 					}

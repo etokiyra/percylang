@@ -1,0 +1,235 @@
+// std/io.pcy - typed, recoverable wrappers over the file and directory
+// built-ins.
+//
+// This module is part of the standard library and is licensed MIT. The
+// compiler-provided try_* built-ins return several different unions; std/io
+// narrows them to four stable result shapes so callers can treat files,
+// directories, and the current directory uniformly. Error messages are the
+// built-ins' own Go-compatible operating-system text.
+
+import "string.pcy";
+
+public union IoText {
+    Ok { string text; }
+    Failed { string message; }
+}
+
+public union IoNames {
+    Ok { string[] names; }
+    Failed { string message; }
+}
+
+public union IoStatus {
+    Ok { bool done; }
+    Failed { string message; }
+}
+
+public struct IoEntry {
+    bool exists;
+    bool is_file;
+    bool is_directory;
+    bool is_symlink;
+    bool executable;
+    int size;
+}
+
+public union IoInfo {
+    Ok { IoEntry entry; }
+    Failed { string message; }
+}
+
+// read_text returns the complete contents of one file.
+public fn read_text(string path) -> IoText {
+    match (try_read_file(path)) {
+        Ok(text) {
+            return IoText.Ok { text = text };
+        }
+        Failed(message) {
+            return IoText.Failed { message = message };
+        }
+    }
+}
+
+// read_lines returns the lines of one file. Lines are separated by "\n"; one
+// trailing newline does not create a final empty line, so "a\n" is one line
+// and "a\n\n" is "a" followed by one empty line. An empty file yields no
+// lines. A carriage return is kept as part of the line.
+public fn read_lines(string path) -> IoNames {
+    match (try_read_file(path)) {
+        Failed(message) {
+            return IoNames.Failed { message = message };
+        }
+        Ok(text) {
+            if (text == "") {
+                return IoNames.Ok { names = new string[0] };
+            }
+            string[] parts = split(text, "\n");
+            int count = length(parts);
+            if (count > 0 && parts[count - 1] == "") {
+                count--;
+            }
+            string[] lines = new string[count];
+            int index = 0;
+            while (index < count) {
+                lines[index] = parts[index];
+                index++;
+            }
+            return IoNames.Ok { names = lines };
+        }
+    }
+}
+
+// write_text creates or truncates a file and writes text.
+public fn write_text(string path, string text) -> IoStatus {
+    match (try_write_file(path, text)) {
+        Ok {
+            return IoStatus.Ok { done = true };
+        }
+        Failed(message) {
+            return IoStatus.Failed { message = message };
+        }
+    }
+}
+
+// write_bytes creates or truncates a file and writes arbitrary bytes.
+public fn write_bytes(string path, byte[] data) -> IoStatus {
+    match (try_write_bytes(path, data)) {
+        Ok {
+            return IoStatus.Ok { done = true };
+        }
+        Failed(message) {
+            return IoStatus.Failed { message = message };
+        }
+    }
+}
+
+// write_lines writes one line per element with "\n" separators and a final
+// newline. An empty array writes an empty file.
+public fn write_lines(string path, string[] lines) -> IoStatus {
+    string text = "";
+    if (length(lines) > 0) {
+        text = join(lines, "\n") + "\n";
+    }
+    return write_text(path, text);
+}
+
+// info reports what a path names. A missing path is a successful result with
+// exists = false; only an unreadable or otherwise failing lookup is Failed.
+public fn info(string path) -> IoInfo {
+    match (try_file_info(path)) {
+        Missing {
+            return IoInfo.Ok {
+                entry = IoEntry {
+                    exists = false,
+                    is_file = false,
+                    is_directory = false,
+                    is_symlink = false,
+                    executable = false,
+                    size = 0
+                }
+            };
+        }
+        Failed(message) {
+            return IoInfo.Failed { message = message };
+        }
+        Ok(is_file, is_directory, is_symlink, executable, size) {
+            return IoInfo.Ok {
+                entry = IoEntry {
+                    exists = true,
+                    is_file = is_file,
+                    is_directory = is_directory,
+                    is_symlink = is_symlink,
+                    executable = executable,
+                    size = size
+                }
+            };
+        }
+    }
+}
+
+// exists reports whether a path names anything. A failing lookup is reported
+// as false; use info when the failure itself matters.
+public fn exists(string path) -> bool {
+    match (info(path)) {
+        Ok(found) {
+            return found.exists;
+        }
+        Failed(message) {
+            return false;
+        }
+    }
+}
+
+// file_size returns the entry's size, or -1 when the path is missing or the
+// lookup fails.
+public fn file_size(string path) -> int {
+    match (info(path)) {
+        Ok(found) {
+            if (!found.exists) {
+                return -1;
+            }
+            return found.size;
+        }
+        Failed(message) {
+            return -1;
+        }
+    }
+}
+
+// make_directory creates one directory level. An existing directory is a
+// success; an existing non-directory keeps the built-in's failure.
+public fn make_directory(string path) -> IoStatus {
+    match (try_create_directory(path)) {
+        Ok {
+            return IoStatus.Ok { done = true };
+        }
+        Failed(message) {
+            match (info(path)) {
+                Ok(found) {
+                    if (found.exists && found.is_directory) {
+                        return IoStatus.Ok { done = true };
+                    }
+                }
+                Failed(lookup) {
+                }
+            }
+            return IoStatus.Failed { message = message };
+        }
+    }
+}
+
+// list_directory returns the entry names of one directory, sorted bytewise.
+public fn list_directory(string path) -> IoNames {
+    match (try_list_directory(path)) {
+        Ok(entries) {
+            return IoNames.Ok { names = entries };
+        }
+        Failed(message) {
+            return IoNames.Failed { message = message };
+        }
+    }
+}
+
+// remove_path removes one file, symbolic link, or empty directory.
+public fn remove_path(string path) -> IoStatus {
+    match (try_remove(path)) {
+        Ok {
+            return IoStatus.Ok { done = true };
+        }
+        Failed(message) {
+            return IoStatus.Failed { message = message };
+        }
+    }
+}
+
+// current_directory returns the kernel's current working directory.
+public fn current_directory() -> IoText {
+    match (try_current_directory()) {
+        Ok(path) {
+            return IoText.Ok { text = path };
+        }
+        Failed(message) {
+            return IoText.Failed { message = message };
+        }
+    }
+}

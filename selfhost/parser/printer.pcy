@@ -334,10 +334,20 @@ fn print_expression(Expr expression, int depth) {
                 index++;
             }
         }
-        NewArray(node_id, at, element, length) {
-            print(indent(depth) + "new-array", at.line, at.column);
-            print_type(element, depth + 1);
-            print_expression(length, depth + 1);
+        NewArray(node_id, at, element, length, elements, element_count, literal) {
+            if (literal) {
+                print(indent(depth) + "array-literal", at.line, at.column);
+                print_type(element, depth + 1);
+                int index = 0;
+                while (index < element_count) {
+                    print_expression(elements[index], depth + 1);
+                    index++;
+                }
+            } else {
+                print(indent(depth) + "new-array", at.line, at.column);
+                print_type(element, depth + 1);
+                print_expression(length, depth + 1);
+            }
         }
         NewMap(node_id, at, map_type) {
             print(indent(depth) + "new-map", at.line, at.column);

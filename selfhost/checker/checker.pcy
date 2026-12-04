@@ -42,7 +42,7 @@ public fn check_modules(Module[] modules, int module_count) -> CheckResult {
 public fn check_modules_with_runtime(Module[] modules, int module_count, string runtime_source) -> CheckResult {
     if (module_count == 0) {
         return CheckResult.Failure {
-            error = CheckError { kind = ErrorKind.InvalidType, file = "", line = 1, column = 1, message = "cannot check a program with no modules" }
+            error = CheckError { kind = ErrorKind.InvalidType, file = "", line = 1, column = 1, span_length = 1, message = "cannot check a program with no modules", suggestion = "", related_line = 0, related_column = 0, related_length = 0, related_note = "" }
         };
     }
 
@@ -56,7 +56,13 @@ public fn check_modules_with_runtime(Module[] modules, int module_count, string 
                         file = prelude_module_path(),
                         line = line,
                         column = column,
-                        message = message
+                        span_length = 1,
+                        message = message,
+                        suggestion = "",
+                        related_line = 0,
+                        related_column = 0,
+                        related_length = 0,
+                        related_note = ""
                     }
                 };
             }
@@ -85,7 +91,13 @@ public fn check_modules_with_runtime(Module[] modules, int module_count, string 
                         file = runtime_module_path(),
                         line = line,
                         column = column,
-                        message = message
+                        span_length = 1,
+                        message = message,
+                        suggestion = "",
+                        related_line = 0,
+                        related_column = 0,
+                        related_length = 0,
+                        related_note = ""
                     }
                 };
             }
@@ -338,7 +350,13 @@ fn collect_declaration(Checker checker, int module_index, Module module, Decl de
             if (has(checker.infos[module_index].declared, name.text)) {
                 Position earlier = checker.infos[module_index].declared[name.text];
                 return StepResult.Failed {
-                    error = error_at(checker, ErrorKind.DuplicateDeclaration, position_of_token(at), "duplicate declaration of " + quoted(name.text) + " (previously declared at " + decimal(earlier.line) + ":" + decimal(earlier.column) + ")")
+                    error = error_at_related(checker, ErrorKind.DuplicateDeclaration,
+                        position_of_token(at), length(name.text),
+                        "duplicate declaration of " + quoted(name.text) +
+                            " (previously declared at " + decimal(earlier.line) + ":" +
+                            decimal(earlier.column) + ")",
+                        earlier.line, earlier.column, length(name.text),
+                        "previous declaration of " + quoted(name.text))
                 };
             }
             checker.infos[module_index].declared[name.text] = position_of_token(at);
@@ -381,7 +399,12 @@ fn register_type(Checker checker, int module_index, Position at, string name, Vi
     if (has(checker.infos[module_index].declared, name)) {
         Position earlier = checker.infos[module_index].declared[name];
         return StepResult.Failed {
-            error = error_at(checker, ErrorKind.DuplicateDeclaration, at, "duplicate declaration of " + quoted(name) + " (previously declared at " + decimal(earlier.line) + ":" + decimal(earlier.column) + ")")
+            error = error_at_related(checker, ErrorKind.DuplicateDeclaration, at,
+                length(name), "duplicate declaration of " + quoted(name) +
+                    " (previously declared at " + decimal(earlier.line) + ":" +
+                    decimal(earlier.column) + ")",
+                earlier.line, earlier.column, length(name),
+                "previous declaration of " + quoted(name))
         };
     }
     checker.infos[module_index].declared[name] = at;

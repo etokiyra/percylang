@@ -257,6 +257,15 @@ func TestPercyPurrBuildDefaultAndPaths(t *testing.T) {
 	})
 }
 
+// diagnosticHeader returns the first line of a compiler diagnostic. The Percy
+// toolchain appends excerpts and advice below the shared Go-compatible header.
+func diagnosticHeader(text string) string {
+	if newline := strings.IndexByte(text, '\n'); newline >= 0 {
+		return text[:newline]
+	}
+	return text
+}
+
 func TestPercyPurrBuildDiagnostics(t *testing.T) {
 	requireToolchain(t)
 	goPurr := buildGoPurr(t)
@@ -283,8 +292,15 @@ func TestPercyPurrBuildDiagnostics(t *testing.T) {
 		if goResult.status != 1 || pcyResult.status != 1 {
 			t.Errorf("%s: status Go %d, Percy %d", testCase.name, goResult.status, pcyResult.status)
 		}
-		if goResult.stdout != pcyResult.stdout || goResult.stderr != pcyResult.stderr {
+		// The position header stays identical to the Go reference; the Percy
+		// toolchain appends a source excerpt, caret, and advice below it.
+		goHeader := diagnosticHeader(goResult.stderr)
+		pcyHeader := diagnosticHeader(pcyResult.stderr)
+		if goResult.stdout != pcyResult.stdout || goHeader != pcyHeader {
 			t.Errorf("%s diagnostics differ:\nGo %q\nPercy %q", testCase.name, goResult.stderr, pcyResult.stderr)
+		}
+		if !strings.Contains(pcyResult.stderr, "\n  |") {
+			t.Errorf("%s: positioned Percy diagnostic has no excerpt:\n%s", testCase.name, pcyResult.stderr)
 		}
 	}
 
@@ -336,7 +352,8 @@ func TestPercyPurrBuildDiagnostics(t *testing.T) {
 			goResult := runBuildCommand(t, goPurr, root, []string{"build", mainPath}, nil)
 
 			pcyResult := runBuildCommand(t, pcy, root, []string{"build", mainPath}, nil)
-			if goResult.status != 1 || pcyResult.status != 1 || goResult.stdout != pcyResult.stdout || goResult.stderr != pcyResult.stderr {
+			if goResult.status != 1 || pcyResult.status != 1 || goResult.stdout != pcyResult.stdout ||
+				diagnosticHeader(goResult.stderr) != diagnosticHeader(pcyResult.stderr) {
 				t.Errorf("%s: Go %d/%q/%q, Percy %d/%q/%q", testCase.name,
 					goResult.status, goResult.stdout, goResult.stderr,
 					pcyResult.status, pcyResult.stdout, pcyResult.stderr)

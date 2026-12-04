@@ -235,6 +235,7 @@ public union Expr {
     NewArray {
         int node_id;
         Token at; TypeRef element; Expr length;
+        Expr[] elements; int element_count; bool literal;
     }
     NewMap {
         int node_id;
@@ -269,7 +270,7 @@ public fn expr_position(Expr expression) -> Position {
         Member(node_id, dot, receiver, member) { return expr_position(receiver); }
         StructLiteral(node_id, type_ref, open_brace, fields, field_count) { return type_position(type_ref); }
         VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) { return type_position(type_ref); }
-        NewArray(node_id, at, element, length) { return position_of_token(at); }
+        NewArray(node_id, at, element, length, elements, element_count, literal) { return position_of_token(at); }
         NewMap(node_id, at, map_type) { return position_of_token(at); }
         Index(node_id, bracket, target, index) { return expr_position(target); }
     }

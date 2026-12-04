@@ -135,6 +135,13 @@ func renderExpression(expression Expr) string {
 		}
 		return "(" + strings.Join(parts, " ") + ")"
 	case *NewArrayExpr:
+		if node.Literal {
+			parts := []string{"arraylit", node.Element.String()}
+			for _, element := range node.Elements {
+				parts = append(parts, renderExpression(element))
+			}
+			return "(" + strings.Join(parts, " ") + ")"
+		}
 		return fmt.Sprintf("(new %s %s)", node.Element.String(), renderExpression(node.Length))
 	case *NewMapExpr:
 		return fmt.Sprintf("(newmap %s)", node.Map.String())

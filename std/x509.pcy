@@ -1,0 +1,738 @@
+// std/x509.pcy - DER and X.509 certificate parsing with RSA signature checks.
+//
+// This module is the certificate half of the TLS prerequisite. It parses a
+// DER certificate into the fields a client needs (TBS bytes, signature,
+// issuer/subject names, validity, subject public key info, basic constraints,
+// and DNS subject alternative names) and verifies RSA signatures with
+// PKCS#1 v1.5 or RSASSA-PSS using SHA-256 and ECDSA signatures over P-256.
+// Certificate chain building and trust anchors are a later slice; unsupported
+// algorithms report explicit errors.
+
+import "sha256.pcy";
+import "crypto.pcy";
+import "bigint.pcy";
+import "ec.pcy";
+
+public struct Certificate {
+    byte[] der;
+    byte[] tbs;
+    byte[] signature;
+    string signature_algorithm;
+    byte[] signature_parameters;
+    string public_key_algorithm;
+    string public_key_curve;
+    byte[] public_key;
+    byte[] subject;
+    byte[] issuer;
+    byte[] serial;
+    string not_before;
+    string not_after;
+    bool is_ca;
+    string[] dns_names;
+}
+
+public union CertificateResult {
+    Ok { Certificate certificate; }
+    Failed { string message; }
+}
+
+public union VerifyResult {
+    Ok { bool valid; }
+    Failed { string message; }
+}
+
+public union RsaKeyResult {
+    Ok { byte[] modulus; byte[] exponent; }
+    Failed { string message; }
+}
+
+// DerValue describes one DER element: its tag, the offset of its content, its
+// content length, the offset just past it, the offset of its tag, and whether
+// parsing succeeded.
+struct DerValue {
+    int tag;
+    int start;
+    int content;
+    int length;
+    int next;
+    bool ok;
+}
+
+fn der_fail() -> DerValue {
+    return DerValue { tag = 0, start = 0, content = 0, length = 0, next = 0, ok = false };
+}
+
+fn der_value(byte[] data, int offset) -> DerValue {
+    if (offset < 0 || offset + 2 > length(data)) {
+        return der_fail();
+    }
+    int tag = int_from_byte(data[offset]);
+    if ((tag & 31) == 31) {
+        return der_fail(); // high-tag-number form is outside X.509's needs
+    }
+    int position = offset + 1;
+    int first = int_from_byte(data[position]);
+    position++;
+    int size = 0;
+    if (first < 128) {
+        size = first;
+    } else {
+        int count = first & 127;
+        if (count < 1 || count > 4 || position + count > length(data)) {
+            return der_fail();
+        }
+        int index = 0;
+        while (index < count) {
+            size = size * 256 + int_from_byte(data[position]);
+            position++;
+            index++;
+        }
+        if (size < 128) {
+            return der_fail();
+        }
+    }
+    if (position + size > length(data)) {
+        return der_fail();
+    }
+    return DerValue {
+        tag = tag,
+        start = offset,
+        content = position,
+        length = size,
+        next = position + size,
+        ok = true
+    };
+}
+
+fn der_bytes(byte[] data, int start, int end) -> byte[] {
+    byte[] result = new byte[end - start];
+    int index = start;
+    while (index < end) {
+        result[index - start] = data[index];
+        index++;
+    }
+    return result;
+}
+
+fn der_decimal(int value) -> string {
+    if (value == 0) {
+        return "0";
+    }
+    string digits = "0123456789";
+    string result = "";
+    int remaining = value;
+    while (remaining > 0) {
+        result = substring(digits, remaining % 10, remaining % 10 + 1) + result;
+        remaining = remaining / 10;
+    }
+    return result;
+}
+
+fn der_oid_text(byte[] data, DerValue value) -> string {
+    if (!value.ok || value.tag != 6 || value.length == 0) {
+        return "";
+    }
+    int first = int_from_byte(data[value.content]);
+    int root = first / 40;
+    if (root > 2) {
+        root = 2;
+    }
+    int second = first - root * 40;
+    string text = der_decimal(root) + "." + der_decimal(second);
+    int position = value.content + 1;
+    int current = 0;
+    while (position < value.next) {
+        int octet = int_from_byte(data[position]);
+        current = current * 128 + (octet & 127);
+        if ((octet & 128) == 0) {
+            text = text + "." + der_decimal(current);
+            current = 0;
+        }
+        position++;
+    }
+    return text;
+}
+
+fn der_unsigned_bytes(byte[] data, DerValue value) -> byte[] {
+    int start = value.content;
+    int end = value.next;
+    while (start + 1 < end && int_from_byte(data[start]) == 0) {
+        start++;
+    }
+    return der_bytes(data, start, end);
+}
+
+fn der_text(byte[] data, DerValue value) -> string {
+    if (!value.ok) {
+        return "";
+    }
+    return bytes_to_string(der_bytes(data, value.content, value.next));
+}
+
+fn x509_rsa_public_key(byte[] encoded) -> RsaKeyResult {
+    DerValue sequence = der_value(encoded, 0);
+    if (!sequence.ok || sequence.tag != 0x30 || sequence.next != length(encoded)) {
+        return RsaKeyResult.Failed { message = "malformed RSA public key" };
+    }
+    DerValue modulus = der_value(encoded, sequence.content);
+    if (!modulus.ok || modulus.tag != 2) {
+        return RsaKeyResult.Failed { message = "malformed RSA modulus" };
+    }
+    DerValue exponent = der_value(encoded, modulus.next);
+    if (!exponent.ok || exponent.tag != 2) {
+        return RsaKeyResult.Failed { message = "malformed RSA exponent" };
+    }
+    return RsaKeyResult.Ok {
+        modulus = der_unsigned_bytes(encoded, modulus),
+        exponent = der_unsigned_bytes(encoded, exponent)
+    };
+}
+
+fn x509_mgf1(byte[] seed, int size) -> byte[] {
+    byte[] output = new byte[size];
+    int offset = 0;
+    int counter = 0;
+    while (offset < size) {
+        byte[] input = new byte[length(seed) + 4];
+        int index = 0;
+        while (index < length(seed)) {
+            input[index] = seed[index];
+            index++;
+        }
+        input[length(seed)] = byte_from_int((counter >> 24) & 255);
+        input[length(seed) + 1] = byte_from_int((counter >> 16) & 255);
+        input[length(seed) + 2] = byte_from_int((counter >> 8) & 255);
+        input[length(seed) + 3] = byte_from_int(counter & 255);
+        byte[] digest = sha256_bytes(input);
+        index = 0;
+        while (index < 32 && offset + index < size) {
+            output[offset + index] = digest[index];
+            index++;
+        }
+        offset += 32;
+        counter++;
+    }
+    return output;
+}
+
+fn x509_xor(byte[] left, byte[] right) -> byte[] {
+    byte[] result = new byte[length(left)];
+    int index = 0;
+    while (index < length(left)) {
+        result[index] = byte_from_int(int_from_byte(left[index]) ^ int_from_byte(right[index]));
+        index++;
+    }
+    return result;
+}
+
+fn x509_rsa_pkcs1_sha256(byte[] modulus, byte[] exponent, byte[] message,
+    byte[] signature) -> VerifyResult {
+    int size = length(modulus);
+    if (length(signature) == 0 || !big_is_less(signature, modulus)) {
+        return VerifyResult.Ok { valid = false };
+    }
+    byte[] recovered = big_modexp_bytes(signature, exponent, modulus, size);
+    if (length(recovered) != size) {
+        return VerifyResult.Ok { valid = false };
+    }
+    byte[] prefix = crypto_from_hex("3031300d060960864801650304020105000420");
+    if (size < 3 + length(prefix) + 32 + 8) {
+        return VerifyResult.Ok { valid = false };
+    }
+    byte[] expected = new byte[size];
+    expected[0] = byte_from_int(0);
+    expected[1] = byte_from_int(1);
+    int padding = size - 3 - length(prefix) - 32;
+    int index = 2;
+    while (index < 2 + padding) {
+        expected[index] = byte_from_int(255);
+        index++;
+    }
+    expected[2 + padding] = byte_from_int(0);
+    index = 0;
+    while (index < length(prefix)) {
+        expected[3 + padding + index] = prefix[index];
+        index++;
+    }
+    byte[] digest = sha256_bytes(message);
+    index = 0;
+    while (index < 32) {
+        expected[3 + padding + length(prefix) + index] = digest[index];
+        index++;
+    }
+    return VerifyResult.Ok { valid = constant_time_equal(recovered, expected) };
+}
+
+struct PssParameters {
+    string hash_algorithm;
+    string mask_algorithm;
+    string mask_hash_algorithm;
+    int salt_length;
+    bool parsed;
+}
+
+fn x509_pss_parameters(byte[] encoded) -> PssParameters {
+    PssParameters result = PssParameters {
+        hash_algorithm = "1.3.14.3.2.26",
+        mask_algorithm = "1.2.840.113549.1.1.8",
+        mask_hash_algorithm = "1.3.14.3.2.26",
+        salt_length = 20,
+        parsed = false
+    };
+    if (length(encoded) == 0) {
+        return result;
+    }
+    DerValue sequence = der_value(encoded, 0);
+    if (!sequence.ok || sequence.tag != 0x30) {
+        return result;
+    }
+    int position = sequence.content;
+    while (position < sequence.next) {
+        DerValue item = der_value(encoded, position);
+        if (!item.ok) {
+            return result;
+        }
+        if (item.tag == 0xA0) {
+            DerValue algorithm = der_value(encoded, item.content);
+            if (!algorithm.ok || algorithm.tag != 0x30) {
+                return result;
+            }
+            DerValue oid = der_value(encoded, algorithm.content);
+            result.hash_algorithm = der_oid_text(encoded, oid);
+        } else if (item.tag == 0xA1) {
+            DerValue algorithm = der_value(encoded, item.content);
+            if (!algorithm.ok || algorithm.tag != 0x30) {
+                return result;
+            }
+            DerValue oid = der_value(encoded, algorithm.content);
+            result.mask_algorithm = der_oid_text(encoded, oid);
+            DerValue parameter = der_value(encoded, oid.next);
+            if (parameter.ok && parameter.tag == 0x30) {
+                DerValue mask_hash = der_value(encoded, parameter.content);
+                result.mask_hash_algorithm = der_oid_text(encoded, mask_hash);
+            }
+        } else if (item.tag == 0x82) {
+            int value = 0;
+            int index = item.content;
+            while (index < item.next) {
+                value = value * 256 + int_from_byte(encoded[index]);
+                index++;
+            }
+            result.salt_length = value;
+        } else if (item.tag == 0xA2) {
+            DerValue integer = der_value(encoded, item.content);
+            if (integer.ok && integer.tag == 2) {
+                int value = 0;
+                int index = integer.content;
+                while (index < integer.next) {
+                    value = value * 256 + int_from_byte(encoded[index]);
+                    index++;
+                }
+                result.salt_length = value;
+            }
+        }
+        position = item.next;
+    }
+    result.parsed = true;
+    return result;
+}
+
+fn x509_rsa_pss_sha256(byte[] modulus, byte[] exponent, byte[] message,
+    byte[] signature, byte[] parameters) -> VerifyResult {
+    PssParameters settings = x509_pss_parameters(parameters);
+    if (settings.hash_algorithm != "2.16.840.1.101.3.4.2.1" ||
+        settings.mask_algorithm != "1.2.840.113549.1.1.8" ||
+        settings.mask_hash_algorithm != "2.16.840.1.101.3.4.2.1" ||
+        settings.salt_length != 32) {
+        return VerifyResult.Failed {
+            message = "unsupported RSASSA-PSS parameters; SHA-256 with MGF1-SHA256 and a 32-byte salt is required"
+        };
+    }
+    if (length(signature) == 0 || !big_is_less(signature, modulus)) {
+        return VerifyResult.Ok { valid = false };
+    }
+    int modulus_size = length(modulus);
+    byte[] recovered = big_modexp_bytes(signature, exponent, modulus, modulus_size);
+    if (length(recovered) != modulus_size) {
+        return VerifyResult.Ok { valid = false };
+    }
+
+    int top = int_from_byte(modulus[0]);
+    int top_bits = 0;
+    int probe = top;
+    while (probe > 0) {
+        top_bits++;
+        probe = probe >> 1;
+    }
+    int modulus_bits = (modulus_size - 1) * 8 + top_bits;
+    int encoded_bits = modulus_bits - 1;
+    int encoded_size = (encoded_bits + 7) / 8;
+    byte[] encoded = new byte[encoded_size];
+    int offset = modulus_size - encoded_size;
+    if (offset < 0) {
+        return VerifyResult.Ok { valid = false };
+    }
+    int index = 0;
+    while (index < encoded_size) {
+        encoded[index] = recovered[offset + index];
+        index++;
+    }
+
+    if (encoded_size < 32 + 2) {
+        return VerifyResult.Ok { valid = false };
+    }
+    if (int_from_byte(encoded[encoded_size - 1]) != 188) {
+        return VerifyResult.Ok { valid = false };
+    }
+    int database_size = encoded_size - 32 - 1;
+    byte[] masked = der_bytes(encoded, 0, database_size);
+    byte[] hash = der_bytes(encoded, database_size, database_size + 32);
+    int unused = encoded_size * 8 - encoded_bits;
+    if (unused > 0) {
+        if ((int_from_byte(masked[0]) >> (8 - unused)) != 0) {
+            return VerifyResult.Ok { valid = false };
+        }
+    }
+    byte[] database = x509_xor(masked, x509_mgf1(hash, database_size));
+    if (unused > 0) {
+        database[0] = byte_from_int(int_from_byte(database[0]) & (255 >> unused));
+    }
+    int separator = database_size - settings.salt_length - 1;
+    if (separator < 0 || int_from_byte(database[separator]) != 1) {
+        return VerifyResult.Ok { valid = false };
+    }
+    index = 0;
+    while (index < separator) {
+        if (int_from_byte(database[index]) != 0) {
+            return VerifyResult.Ok { valid = false };
+        }
+        index++;
+    }
+    byte[] salt = der_bytes(database, separator + 1, database_size);
+    byte[] digest = sha256_bytes(message);
+    byte[] check_input = new byte[8 + 32 + length(salt)];
+    index = 0;
+    while (index < 32) {
+        check_input[8 + index] = digest[index];
+        index++;
+    }
+    index = 0;
+    while (index < length(salt)) {
+        check_input[8 + 32 + index] = salt[index];
+        index++;
+    }
+    byte[] expected = sha256_bytes(check_input);
+    return VerifyResult.Ok { valid = constant_time_equal(hash, expected) };
+}
+
+fn x509_parse_spki(byte[] data, DerValue spki, Certificate certificate) -> string {
+    DerValue algorithm = der_value(data, spki.content);
+    if (!algorithm.ok || algorithm.tag != 0x30) {
+        return "malformed subject public key info";
+    }
+    DerValue oid = der_value(data, algorithm.content);
+    if (!oid.ok || oid.tag != 6) {
+        return "malformed public key algorithm";
+    }
+    certificate.public_key_algorithm = der_oid_text(data, oid);
+    DerValue parameter = der_value(data, oid.next);
+    if (parameter.ok && parameter.tag == 6) {
+        certificate.public_key_curve = der_oid_text(data, parameter);
+    }
+    DerValue key = der_value(data, algorithm.next);
+    if (!key.ok || key.tag != 3 || key.length < 2) {
+        return "malformed subject public key";
+    }
+    if (int_from_byte(data[key.content]) != 0) {
+        return "subject public key has unused bits";
+    }
+    certificate.public_key = der_bytes(data, key.content + 1, key.next);
+    return "";
+}
+
+fn x509_parse_san(byte[] data, DerValue encoded, Certificate certificate) -> string {
+    if (!encoded.ok || encoded.tag != 0x30) {
+        return "malformed subjectAltName";
+    }
+    string[] names = certificate.dns_names;
+    int position = encoded.content;
+    while (position < encoded.next) {
+        DerValue name = der_value(data, position);
+        if (!name.ok) {
+            return "malformed subjectAltName entry";
+        }
+        if (name.tag == 0x82) {
+            push(names, bytes_to_string(der_bytes(data, name.content, name.next)));
+        }
+        position = name.next;
+    }
+    certificate.dns_names = names;
+    return "";
+}
+
+fn x509_parse_extensions(byte[] data, DerValue explicit_tag, Certificate certificate) -> string {
+    DerValue sequence = der_value(data, explicit_tag.content);
+    if (!sequence.ok || sequence.tag != 0x30) {
+        return "malformed extensions";
+    }
+    int position = sequence.content;
+    while (position < sequence.next) {
+        DerValue extension = der_value(data, position);
+        if (!extension.ok || extension.tag != 0x30) {
+            return "malformed extension";
+        }
+        DerValue oid = der_value(data, extension.content);
+        if (!oid.ok || oid.tag != 6) {
+            return "malformed extension identifier";
+        }
+        string identifier = der_oid_text(data, oid);
+        int cursor = oid.next;
+        DerValue item = der_value(data, cursor);
+        if (item.ok && item.tag == 1) {
+            cursor = item.next;
+            item = der_value(data, cursor);
+        }
+        if (!item.ok || item.tag != 4) {
+            return "malformed extension value";
+        }
+        DerValue encoded = der_value(data, item.content);
+        if (!encoded.ok) {
+            return "malformed extension contents";
+        }
+        if (identifier == "2.5.29.19") {
+            if (encoded.tag == 0x30) {
+                DerValue first = der_value(data, encoded.content);
+                if (first.ok && first.tag == 1) {
+                    certificate.is_ca = int_from_byte(data[first.content]) != 0;
+                }
+            }
+        } else if (identifier == "2.5.29.17") {
+            string error = x509_parse_san(data, encoded, certificate);
+            if (error != "") {
+                return error;
+            }
+        }
+        position = extension.next;
+    }
+    return "";
+}
+
+fn x509_parse_tbs(byte[] data, DerValue tbs, Certificate certificate) -> string {
+    int position = tbs.content;
+    DerValue item = der_value(data, position);
+    if (!item.ok) {
+        return "malformed TBS certificate";
+    }
+    if (item.tag == 0xA0) {
+        position = item.next;
+        item = der_value(data, position);
+        if (!item.ok) {
+            return "malformed TBS certificate";
+        }
+    }
+    if (item.tag != 2) {
+        return "missing serial number";
+    }
+    certificate.serial = der_unsigned_bytes(data, item);
+    position = item.next;
+
+    item = der_value(data, position);
+    if (!item.ok || item.tag != 0x30) {
+        return "missing TBS signature algorithm";
+    }
+    position = item.next;
+
+    item = der_value(data, position);
+    if (!item.ok || item.tag != 0x30) {
+        return "missing issuer";
+    }
+    certificate.issuer = der_bytes(data, item.start, item.next);
+    position = item.next;
+
+    item = der_value(data, position);
+    if (!item.ok || item.tag != 0x30) {
+        return "missing validity";
+    }
+    DerValue not_before = der_value(data, item.content);
+    if (!not_before.ok) {
+        return "missing notBefore";
+    }
+    DerValue not_after = der_value(data, not_before.next);
+    if (!not_after.ok) {
+        return "missing notAfter";
+    }
+    certificate.not_before = der_text(data, not_before);
+    certificate.not_after = der_text(data, not_after);
+    position = item.next;
+
+    item = der_value(data, position);
+    if (!item.ok || item.tag != 0x30) {
+        return "missing subject";
+    }
+    certificate.subject = der_bytes(data, item.start, item.next);
+    position = item.next;
+
+    item = der_value(data, position);
+    if (!item.ok || item.tag != 0x30) {
+        return "missing subject public key info";
+    }
+    string error = x509_parse_spki(data, item, certificate);
+    if (error != "") {
+        return error;
+    }
+    position = item.next;
+
+    while (position < tbs.next) {
+        item = der_value(data, position);
+        if (!item.ok) {
+            return "malformed TBS extension";
+        }
+        if (item.tag == 0xA3) {
+            error = x509_parse_extensions(data, item, certificate);
+            if (error != "") {
+                return error;
+            }
+        }
+        position = item.next;
+    }
+    return "";
+}
+
+public fn x509_parse(byte[] der) -> CertificateResult {
+    DerValue outer = der_value(der, 0);
+    if (!outer.ok || outer.tag != 0x30 || outer.next != length(der)) {
+        return CertificateResult.Failed { message = "not a DER certificate" };
+    }
+    DerValue tbs = der_value(der, outer.content);
+    if (!tbs.ok || tbs.tag != 0x30) {
+        return CertificateResult.Failed { message = "missing TBS certificate" };
+    }
+    DerValue algorithm = der_value(der, tbs.next);
+    if (!algorithm.ok || algorithm.tag != 0x30) {
+        return CertificateResult.Failed { message = "missing signature algorithm" };
+    }
+    DerValue algorithm_oid = der_value(der, algorithm.content);
+    if (!algorithm_oid.ok || algorithm_oid.tag != 6) {
+        return CertificateResult.Failed { message = "malformed signature algorithm" };
+    }
+    string signature_algorithm = der_oid_text(der, algorithm_oid);
+    byte[] signature_parameters = new byte[0];
+    if (algorithm_oid.next < algorithm.next) {
+        DerValue parameter = der_value(der, algorithm_oid.next);
+        if (!parameter.ok) {
+            return CertificateResult.Failed { message = "malformed signature parameters" };
+        }
+        signature_parameters = der_bytes(der, parameter.start, parameter.next);
+    }
+    DerValue signature_value = der_value(der, algorithm.next);
+    if (!signature_value.ok || signature_value.tag != 3 || signature_value.length < 2) {
+        return CertificateResult.Failed { message = "missing signature value" };
+    }
+    if (int_from_byte(der[signature_value.content]) != 0) {
+        return CertificateResult.Failed { message = "signature has unused bits" };
+    }
+
+    Certificate certificate = Certificate {
+        der = der,
+        tbs = der_bytes(der, tbs.start, tbs.next),
+        signature = der_bytes(der, signature_value.content + 1, signature_value.next),
+        signature_algorithm = signature_algorithm,
+        signature_parameters = signature_parameters,
+        public_key_algorithm = "",
+        public_key_curve = "",
+        public_key = new byte[0],
+        subject = new byte[0],
+        issuer = new byte[0],
+        serial = new byte[0],
+        not_before = "",
+        not_after = "",
+        is_ca = false,
+        dns_names = new string[0]
+    };
+    string error = x509_parse_tbs(der, tbs, certificate);
+    if (error != "") {
+        return CertificateResult.Failed { message = error };
+    }
+    return CertificateResult.Ok { certificate = certificate };
+}
+
+// x509_verify checks certificate's signature with issuer's public key.
+struct EcdsaSignature {
+    byte[] r;
+    byte[] s;
+    bool ok;
+}
+
+fn x509_ecdsa_signature(byte[] signature) -> EcdsaSignature {
+    EcdsaSignature result = EcdsaSignature { r = new byte[0], s = new byte[0], ok = false };
+    DerValue sequence = der_value(signature, 0);
+    if (!sequence.ok || sequence.tag != 0x30 || sequence.next != length(signature)) {
+        return result;
+    }
+    DerValue r = der_value(signature, sequence.content);
+    if (!r.ok || r.tag != 2) {
+        return result;
+    }
+    DerValue s = der_value(signature, r.next);
+    if (!s.ok || s.tag != 2 || s.next != sequence.next) {
+        return result;
+    }
+    result.r = der_unsigned_bytes(signature, r);
+    result.s = der_unsigned_bytes(signature, s);
+    result.ok = true;
+    return result;
+}
+
+public fn x509_verify(Certificate certificate, Certificate issuer) -> VerifyResult {
+    string algorithm = certificate.signature_algorithm;
+    if (issuer.public_key_algorithm == "1.2.840.10045.2.1") {
+        if (algorithm != "1.2.840.10045.4.3.2") {
+            return VerifyResult.Failed {
+                message = "unsupported signature algorithm " + algorithm
+            };
+        }
+        if (issuer.public_key_curve != "1.2.840.10045.3.1.7") {
+            return VerifyResult.Failed {
+                message = "unsupported elliptic curve " + issuer.public_key_curve
+            };
+        }
+        EcdsaSignature parts = x509_ecdsa_signature(certificate.signature);
+        if (!parts.ok) {
+            return VerifyResult.Failed { message = "malformed ECDSA signature" };
+        }
+        match (p256_verify(issuer.public_key, certificate.tbs, parts.r, parts.s)) {
+            Failed(message) {
+                return VerifyResult.Failed { message = message };
+            }
+            Ok(valid) {
+                return VerifyResult.Ok { valid = valid };
+            }
+        }
+    }
+    if (issuer.public_key_algorithm != "1.2.840.113549.1.1.1") {
+        return VerifyResult.Failed {
+            message = "unsupported public key algorithm " + issuer.public_key_algorithm
+        };
+    }
+    match (x509_rsa_public_key(issuer.public_key)) {
+        Failed(message) {
+            return VerifyResult.Failed { message = message };
+        }
+        Ok(modulus, exponent) {
+            if (algorithm == "1.2.840.113549.1.1.11") {
+                return x509_rsa_pkcs1_sha256(modulus, exponent, certificate.tbs,
+                    certificate.signature);
+            }
+            if (algorithm == "1.2.840.113549.1.1.10") {
+                return x509_rsa_pss_sha256(modulus, exponent, certificate.tbs,
+                    certificate.signature, certificate.signature_parameters);
+            }
+            if (algorithm == "1.2.840.10045.4.3.2") {
+                return VerifyResult.Ok { valid = false };
+            }
+            return VerifyResult.Failed {
+                message = "unsupported signature algorithm " + algorithm
+            };
+        }
+    }
+}

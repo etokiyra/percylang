@@ -432,6 +432,7 @@ fn main() {
     map[string]int alias = table;
     alias["a"] = 5;
     print(table["a"], table[""]);
+    print(remove(table, "a"), remove(table, "z"), length(table));
     map[string]Kind kinds = new map[string]Kind;
     kinds["one"] = Kind.Integer;
     print(kinds["one"] == Kind.Integer);
@@ -1112,6 +1113,30 @@ func TestErrorCases(t *testing.T) {
 			kind:     BadCall,
 			line:     3,
 			column:   14,
+			contains: "expects 2 arguments",
+		},
+		{
+			name:     "remove with a non-map",
+			source:   "fn main() {\n    print(remove(1, \"k\"));\n}\n",
+			kind:     TypeMismatch,
+			line:     2,
+			column:   18,
+			contains: "expects a map",
+		},
+		{
+			name:     "remove with a non-string key",
+			source:   "fn main() {\n    map[string]int table = new map[string]int;\n    print(remove(table, 1));\n}\n",
+			kind:     TypeMismatch,
+			line:     3,
+			column:   25,
+			contains: "map key must be string",
+		},
+		{
+			name:     "remove with the wrong argument count",
+			source:   "fn main() {\n    map[string]int table = new map[string]int;\n    print(remove(table));\n}\n",
+			kind:     BadCall,
+			line:     3,
+			column:   17,
 			contains: "expects 2 arguments",
 		},
 		{

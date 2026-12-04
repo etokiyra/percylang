@@ -1,0 +1,206 @@
+// std/sha256.pcy - SHA-256 over a byte string, rendered as lowercase hex.
+//
+// This module is part of the standard library and is licensed MIT. It is a
+// direct FIPS 180-4 implementation over Percy strings (which are byte
+// sequences), intended for integrity checks in tooling and packages.
+
+fn sha256_mask() -> int { return 4294967295; }
+
+fn sha256_rotr(int value, int count) -> int {
+    return ((value >> count) | (value << (32 - count))) & sha256_mask();
+}
+
+fn sha256_shr(int value, int count) -> int {
+    return (value >> count) & sha256_mask();
+}
+
+fn sha256_hex_digit(int value) -> string {
+    return substring("0123456789abcdef", value, value + 1);
+}
+
+fn sha256_constant(int index) -> int {
+    int[] constants = new int[64];
+    constants[0] = 1116352408;
+    constants[1] = 1899447441;
+    constants[2] = 3049323471;
+    constants[3] = 3921009573;
+    constants[4] = 961987163;
+    constants[5] = 1508970993;
+    constants[6] = 2453635748;
+    constants[7] = 2870763221;
+    constants[8] = 3624381080;
+    constants[9] = 310598401;
+    constants[10] = 607225278;
+    constants[11] = 1426881987;
+    constants[12] = 1925078388;
+    constants[13] = 2162078206;
+    constants[14] = 2614888103;
+    constants[15] = 3248222580;
+    constants[16] = 3835390401;
+    constants[17] = 4022224774;
+    constants[18] = 264347078;
+    constants[19] = 604807628;
+    constants[20] = 770255983;
+    constants[21] = 1249150122;
+    constants[22] = 1555081692;
+    constants[23] = 1996064986;
+    constants[24] = 2554220882;
+    constants[25] = 2821834349;
+    constants[26] = 2952996808;
+    constants[27] = 3210313671;
+    constants[28] = 3336571891;
+    constants[29] = 3584528711;
+    constants[30] = 113926993;
+    constants[31] = 338241895;
+    constants[32] = 666307205;
+    constants[33] = 773529912;
+    constants[34] = 1294757372;
+    constants[35] = 1396182291;
+    constants[36] = 1695183700;
+    constants[37] = 1986661051;
+    constants[38] = 2177026350;
+    constants[39] = 2456956037;
+    constants[40] = 2730485921;
+    constants[41] = 2820302411;
+    constants[42] = 3259730800;
+    constants[43] = 3345764771;
+    constants[44] = 3516065817;
+    constants[45] = 3600352804;
+    constants[46] = 4094571909;
+    constants[47] = 275423344;
+    constants[48] = 430227734;
+    constants[49] = 506948616;
+    constants[50] = 659060556;
+    constants[51] = 883997877;
+    constants[52] = 958139571;
+    constants[53] = 1322822218;
+    constants[54] = 1537002063;
+    constants[55] = 1747873779;
+    constants[56] = 1955562222;
+    constants[57] = 2024104815;
+    constants[58] = 2227730452;
+    constants[59] = 2361852424;
+    constants[60] = 2428436474;
+    constants[61] = 2756734187;
+    constants[62] = 3204031479;
+    constants[63] = 3329325298;
+    return constants[index];
+}
+
+// sha256_bytes returns the 32-byte SHA-256 digest of data.
+public fn sha256_bytes(byte[] data) -> byte[] {
+    int message_size = length(data);
+    int padding = (56 - ((message_size + 1) % 64) + 64) % 64;
+    int total = message_size + 1 + padding + 8;
+    int[] bytes = new int[total];
+
+    int index = 0;
+    while (index < message_size) {
+        bytes[index] = int_from_byte(data[index]);
+        index++;
+    }
+    bytes[message_size] = 128;
+    int bit_length = message_size * 8;
+    int shift = 56;
+    int position = total - 8;
+    while (shift >= 0) {
+        bytes[position] = (bit_length >> shift) & 255;
+        position++;
+        shift -= 8;
+    }
+
+    int[] h = new int[8];
+    h[0] = 1779033703;
+    h[1] = 3144134277;
+    h[2] = 1013904242;
+    h[3] = 2773480762;
+    h[4] = 1359893119;
+    h[5] = 2600822924;
+    h[6] = 528734635;
+    h[7] = 1541459225;
+
+    int[] w = new int[64];
+    int block = 0;
+    while (block < total) {
+        int word = 0;
+        while (word < 16) {
+            int base = block + word * 4;
+            w[word] = (bytes[base] * 16777216) + (bytes[base + 1] * 65536) +
+                (bytes[base + 2] * 256) + bytes[base + 3];
+            word++;
+        }
+        int schedule = 16;
+        while (schedule < 64) {
+            int s0 = sha256_rotr(w[schedule - 15], 7) ^ sha256_rotr(w[schedule - 15], 18) ^
+                sha256_shr(w[schedule - 15], 3);
+            int s1 = sha256_rotr(w[schedule - 2], 17) ^ sha256_rotr(w[schedule - 2], 19) ^
+                sha256_shr(w[schedule - 2], 10);
+            w[schedule] = (w[schedule - 16] + s0 + w[schedule - 7] + s1) & sha256_mask();
+            schedule++;
+        }
+
+        int a = h[0];
+        int b = h[1];
+        int c = h[2];
+        int d = h[3];
+        int e = h[4];
+        int f = h[5];
+        int g = h[6];
+        int hh = h[7];
+
+        int round = 0;
+        while (round < 64) {
+            int sum1 = sha256_rotr(e, 6) ^ sha256_rotr(e, 11) ^ sha256_rotr(e, 25);
+            int choice = (e & f) ^ ((~e & sha256_mask()) & g);
+            int temp1 = (hh + sum1 + choice + sha256_constant(round) + w[round]) & sha256_mask();
+            int sum0 = sha256_rotr(a, 2) ^ sha256_rotr(a, 13) ^ sha256_rotr(a, 22);
+            int majority = (a & b) ^ (a & c) ^ (b & c);
+            int temp2 = (sum0 + majority) & sha256_mask();
+
+            hh = g;
+            g = f;
+            f = e;
+            e = (d + temp1) & sha256_mask();
+            d = c;
+            c = b;
+            b = a;
+            a = (temp1 + temp2) & sha256_mask();
+            round++;
+        }
+
+        h[0] = (h[0] + a) & sha256_mask();
+        h[1] = (h[1] + b) & sha256_mask();
+        h[2] = (h[2] + c) & sha256_mask();
+        h[3] = (h[3] + d) & sha256_mask();
+        h[4] = (h[4] + e) & sha256_mask();
+        h[5] = (h[5] + f) & sha256_mask();
+        h[6] = (h[6] + g) & sha256_mask();
+        h[7] = (h[7] + hh) & sha256_mask();
+        block += 64;
+    }
+
+    byte[] digest = new byte[32];
+    index = 0;
+    while (index < 8) {
+        int value = h[index];
+        digest[index * 4] = byte_from_int((value >> 24) & 255);
+        digest[index * 4 + 1] = byte_from_int((value >> 16) & 255);
+        digest[index * 4 + 2] = byte_from_int((value >> 8) & 255);
+        digest[index * 4 + 3] = byte_from_int(value & 255);
+        index++;
+    }
+    return digest;
+}
+
+// sha256_hex returns the SHA-256 digest of text as 64 lowercase hex digits.
+public fn sha256_hex(string text) -> string {
+    byte[] digest = sha256_bytes(string_to_bytes(text));
+    string result = "";
+    int index = 0;
+    while (index < 32) {
+        int value = int_from_byte(digest[index]);
+        result += sha256_hex_digit((value >> 4) & 15) + sha256_hex_digit(value & 15);
+        index++;
+    }
+    return result;
+}

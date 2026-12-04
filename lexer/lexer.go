@@ -24,6 +24,7 @@ var keywords = map[string]Kind{
 	"else":     Else,
 	"while":    While,
 	"for":      For,
+	"in":       In,
 	"break":    Break,
 	"continue": Continue,
 	"return":   Return,
@@ -396,6 +397,10 @@ func (l *lexer) scanOperator(startLine, startColumn int) (Token, error) {
 	case ',':
 		return build(Comma), nil
 	case '.':
+		if l.peek() == '.' {
+			l.advance()
+			return build(DotDot), nil
+		}
 		return build(Dot), nil
 	case ';':
 		return build(Semicolon), nil

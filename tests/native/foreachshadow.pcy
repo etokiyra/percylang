@@ -1,0 +1,16 @@
+fn length(int[] values) -> int {
+    return 1000 + values[0] - values[0];
+}
+
+fn main() {
+    int[] values = new int[3];
+    values[0] = 7;
+    values[1] = 8;
+    values[2] = 9;
+    int total = 0;
+    for (int value in values) {
+        print(value);
+        total += value;
+    }
+    print(total, length(values));
+}

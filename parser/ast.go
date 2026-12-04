@@ -92,6 +92,11 @@ type Module struct {
 
 	// Program holds the module's parsed declarations.
 	Program *Program
+
+	// TrustedIntrinsics marks a module loaded from the standard-library root,
+	// which lets the checker allow raw runtime intrinsics in the standard
+	// networking module. Ordinary user modules never set it.
+	TrustedIntrinsics bool
 }
 
 // ImportDecl imports another module by a path relative to the importing file:
@@ -558,15 +563,22 @@ type VariantLiteral struct {
 // Pos reports where the union type name begins.
 func (e *VariantLiteral) Pos() Position { return e.At }
 
-// NewArrayExpr creates an array, written "new Element[Length]".
+// NewArrayExpr creates an array, in one of two forms.
 //
-// Element is the element type and Length is an int expression giving the number
-// of elements. The resulting array has length Length and every element is
-// zero-initialized. At reports the position of the "new" keyword.
+// "new Element[Length]" creates an array of Length elements; every element is
+// zero-initialized, and Length is an int expression.
+//
+// "new Element[] { value, ... }" is an array literal: its length is the number
+// of listed values and every value must have exactly the element type. Literal
+// is true for that form and Elements holds the values; Length is nil.
+//
+// At reports the position of the "new" keyword.
 type NewArrayExpr struct {
-	At      Position
-	Element *TypeRef
-	Length  Expr
+	At       Position
+	Element  *TypeRef
+	Length   Expr
+	Elements []Expr
+	Literal  bool
 }
 
 // Pos reports where the "new" keyword begins.

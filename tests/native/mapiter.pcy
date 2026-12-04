@@ -1,0 +1,36 @@
+fn main() {
+    map[string]int ages = new map[string]int;
+    ages["alice"] = 30;
+    ages["bob"] = 25;
+    ages["carol"] = 40;
+    int total = 0;
+    int count = 0;
+    for (string name in ages) {
+        total += ages[name];
+        count++;
+    }
+    print(count, total, has(ages, "alice"), has(ages, "dave"));
+
+    map[string]string names = new map[string]string;
+    names["x"] = "one";
+    names["y"] = "two";
+    string joined = "";
+    for (string key in names) {
+        joined += key;
+    }
+    print(length(joined), length(names));
+
+    int[] numbers = new int[] { 1, 2, 3 };
+    int sum = 0;
+    for (int number in numbers) {
+        sum += number;
+    }
+    print(sum);
+
+    map[string]int empty = new map[string]int;
+    int seen = 0;
+    for (string key in empty) {
+        seen += length(key);
+    }
+    print(seen);
+}

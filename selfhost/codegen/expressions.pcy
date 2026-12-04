@@ -127,7 +127,7 @@ public fn expression_kind_name(Expr expression) -> string {
         Member(node_id, dot, receiver, member) { return "member"; }
         StructLiteral(node_id, type_ref, open_brace, fields, field_count) { return "struct-literal"; }
         VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) { return "variant-literal"; }
-        NewArray(node_id, at, element, length) { return "new-array"; }
+        NewArray(node_id, at, element, length, elements, element_count, literal) { return "new-array"; }
         NewMap(node_id, at, map_type) { return "new-map"; }
         Index(node_id, bracket, target, index) { return "index"; }
     }
@@ -182,8 +182,8 @@ public fn emit_expression(ExpressionContext context, Expr expression) -> Express
         VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) {
             return variant_literal_expression(context, type_ref, variant, open_brace, fields, field_count);
         }
-        NewArray(node_id, at, element, length) {
-            return new_array_expression(context, at, element, length);
+        NewArray(node_id, at, element, length, elements, element_count, literal) {
+            return new_array_expression(context, at, element, length, elements, element_count, literal);
         }
         NewMap(node_id, at, map_type) {
             return new_map_expression(context, at, map_type);
@@ -253,7 +253,7 @@ fn index_target_parts(Expr expression) -> IndexTargetParts {
         Member(node_id, dot, receiver, member) { return IndexTargetParts.Absent; }
         StructLiteral(node_id, type_ref, open_brace, fields, field_count) { return IndexTargetParts.Absent; }
         VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) { return IndexTargetParts.Absent; }
-        NewArray(node_id, at, element, length) { return IndexTargetParts.Absent; }
+        NewArray(node_id, at, element, length, elements, element_count, literal) { return IndexTargetParts.Absent; }
         NewMap(node_id, at, map_type) { return IndexTargetParts.Absent; }
     }
 }
@@ -591,10 +591,47 @@ fn variant_literal_expression(ExpressionContext context, TypeRef type_ref, Token
 
 // --- Array, map, and index expressions ---------------------------------------
 
+// iter_items_expression renders the parser's for-in collection lowering: an
+// array is its own iterable, and a map yields a fresh array of its keys.
+fn iter_items_expression(ExpressionContext context, Expr callee, Expr[] arguments, int argument_count) -> ExpressionResult {
+    if (argument_count != 1) {
+        Position at = expr_position(callee);
+        return ExpressionResult.Failed {
+            error = generate_error(at.line, at.column, "for-in requires one collection")
+        };
+    }
+    Expr argument = arguments[0];
+    ModuleModel module = module_model(context.model, context.module_index);
+    match (expression_info(module, expr_node_id(argument)).type) {
+        Absent {
+            return missing_expression_type(argument);
+        }
+        Present(argument_type) {
+            if (is_array(argument_type)) {
+                return emit_expression(context, argument);
+            }
+            if (is_map(argument_type)) {
+                match (emit_expression(context, argument)) {
+                    Failed(error) {
+                        return ExpressionResult.Failed { error = error };
+                    }
+                    Ok(rendered) {
+                        return ExpressionResult.Ok { text = map_keys_function() + "(" + rendered + ")" };
+                    }
+                }
+            }
+            Position at = expr_position(argument);
+            return ExpressionResult.Failed {
+                error = generate_error(at.line, at.column, "for-in requires an array or a map, found " + type_string(argument_type))
+            };
+        }
+    }
+}
+
 // new_array_expression renders "new Element[length]" as a runtime allocation. The
 // allocation is zero-initialized by the collector, and the element size is the one
 // the type maps to in C.
-fn new_array_expression(ExpressionContext context, Token at, TypeRef element_ref, Expr length) -> ExpressionResult {
+fn new_array_expression(ExpressionContext context, Token at, TypeRef element_ref, Expr length, Expr[] elements, int element_count, bool literal) -> ExpressionResult {
     ModuleModel module = module_model(context.model, context.module_index);
     match (type_ref_type(module, type_ref_node_id(element_ref))) {
         Absent {
@@ -612,6 +649,34 @@ fn new_array_expression(ExpressionContext context, Token at, TypeRef element_ref
                     };
                 }
                 Ok(element_text) {
+                    if (literal) {
+                        if (element_count == 0) {
+                            return ExpressionResult.Ok {
+                                text = array_literal_function() + "(0, sizeof(" + element_text + "), NULL)"
+                            };
+                        }
+                        string parts = "";
+                        int index = 0;
+                        while (index < element_count) {
+                            match (emit_expression(context, elements[index])) {
+                                Failed(error) {
+                                    return ExpressionResult.Failed { error = error };
+                                }
+                                Ok(rendered) {
+                                    if (index > 0) {
+                                        parts += ", ";
+                                    }
+                                    parts += rendered;
+                                }
+                            }
+                            index++;
+                        }
+                        return ExpressionResult.Ok {
+                            text = array_literal_function() + "(" + decimal(element_count) +
+                                ", sizeof(" + element_text + "), (const void *)(" +
+                                element_text + "[]){" + parts + "})"
+                        };
+                    }
                     match (emit_expression(context, length)) {
                         Failed(error) {
                             return ExpressionResult.Failed { error = error };
@@ -764,6 +829,15 @@ fn call_expression(ExpressionContext context, int node_id, Expr callee, Expr[] a
     }
     if (builtin == BuiltinKind.MapHas) {
         return builtin_call_expression(context, callee, map_has_function(), "has", arguments, argument_count, 2);
+    }
+    if (builtin == BuiltinKind.MapRemove) {
+        return builtin_call_expression(context, callee, map_remove_function(), "remove", arguments, argument_count, 2);
+    }
+    if (builtin == BuiltinKind.ArraySlice) {
+        return builtin_call_expression(context, callee, array_slice_function(), "array slice", arguments, argument_count, 3);
+    }
+    if (builtin == BuiltinKind.IterItems) {
+        return iter_items_expression(context, callee, arguments, argument_count);
     }
     if (builtin == BuiltinKind.ReadFile) {
         return builtin_call_expression(context, callee, read_file_function(), "read_file", arguments, argument_count, 1);
@@ -1282,7 +1356,7 @@ fn user_call_expression(ExpressionContext context, Expr callee, Expr[] arguments
         Member(node_id, dot, receiver, member) { return unsupported_call_target(callee); }
         StructLiteral(node_id, type_ref, open_brace, fields, field_count) { return unsupported_call_target(callee); }
         VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) { return unsupported_call_target(callee); }
-        NewArray(node_id, at, element, length) { return unsupported_call_target(callee); }
+        NewArray(node_id, at, element, length, elements, element_count, literal) { return unsupported_call_target(callee); }
         NewMap(node_id, at, map_type) { return unsupported_call_target(callee); }
         Index(node_id, bracket, target, index) { return unsupported_call_target(callee); }
     }

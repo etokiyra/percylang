@@ -372,6 +372,14 @@ func (p *astPrinter) expression(expression parser.Expr, depth int) {
 		}
 
 	case *parser.NewArrayExpr:
+		if node.Literal {
+			p.line(depth, "array-literal", number(node.At.Line), number(node.At.Column))
+			p.typeRef(node.Element, depth+1)
+			for _, element := range node.Elements {
+				p.expression(element, depth+1)
+			}
+			break
+		}
 		p.line(depth, "new-array", number(node.At.Line), number(node.At.Column))
 		p.typeRef(node.Element, depth+1)
 		p.expression(node.Length, depth+1)

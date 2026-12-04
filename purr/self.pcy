@@ -1,0 +1,506 @@
+// purr/self.pcy - `purr self build` and `purr self install`.
+//
+// `self build` compiles the toolchain source in the current checkout with the
+// running native compiler. `self install` builds into <prefix>/bin/purr,
+// installs std/ into <prefix>/lib/percy/std, then uses the installed binary to
+// rebuild the toolchain once more as a bootstrap check.
+//
+// The initial bootstrap still requires an existing purr binary. This module
+// makes every rebuild after that Go-free and verifies the installed binary can
+// reproduce itself from source.
+
+import "std/http.pcy";
+import "std/sha256.pcy";
+import "build.pcy";
+import "seed.pcy";
+
+fn self_decimal(int value) -> string {
+    if (value == 0) {
+        return "0";
+    }
+    string result = "";
+    int remaining = value;
+    while (remaining > 0) {
+        int digit = remaining % 10;
+        result = substring("0123456789", digit, digit + 1) + result;
+        remaining = remaining / 10;
+    }
+    return result;
+}
+
+fn self_path_exists(string path) -> bool {
+    match (try_file_info(path)) {
+        Missing {
+            return false;
+        }
+        Failed(message) {
+            return false;
+        }
+        Ok(is_file, is_directory, is_symlink, executable, size) {
+            return true;
+        }
+    }
+}
+
+fn self_ensure_directory(string path) -> string {
+    if (self_path_exists(path)) {
+        return "";
+    }
+    match (try_create_directory(path)) {
+        Ok {
+            return "";
+        }
+        Failed(message) {
+            return message;
+        }
+    }
+}
+
+fn self_help_text() -> string {
+    return "Percy self-hosting\n" +
+        "\n" +
+        "Usage:\n" +
+        "  purr self build [--output <path>]\n" +
+        "  purr self install [--prefix <path>]\n" +
+        "  purr self update --index <path>\n" +
+        "\n" +
+        "build compiles purr.pcy with the running native compiler.\n" +
+        "install writes <prefix>/bin/purr and <prefix>/lib/percy/std, then uses\n" +
+        "the installed binary to rebuild purr.pcy as a bootstrap check.\n" +
+        "update verifies a local seed index and installs its seed and manifest.\n" +
+        "\n" +
+        "Options:\n" +
+        "  -o, --output <path>   Build output (default: purr.self)\n" +
+        "  --prefix <path>       Install prefix (default: PERCY_PREFIX or ~/.local)\n" +
+        "  --index <path>        Seed index directory or file:// URL\n" +
+        "  -h, --help            Show this help";
+}
+
+fn self_failure(string message, string output, string notes) {
+    eprint("purr self: " + message);
+    if (output != "") {
+        eprint(output);
+    }
+    if (notes != "") {
+        eprint(notes);
+    }
+    exit(1);
+}
+
+fn self_build(string output) {
+    if (!self_path_exists("purr.pcy")) {
+        eprint("purr self: purr.pcy is not in the current directory");
+        exit(1);
+    }
+    match (build_native("purr.pcy", output)) {
+        Failed(message, output_text, notes) {
+            self_failure(message, output_text, notes);
+        }
+        Ok(warnings, notes) {
+            if (warnings != "") {
+                eprint(warnings);
+            }
+            if (notes != "") {
+                eprint(notes);
+            }
+            print("built " + output);
+            exit(0);
+        }
+    }
+}
+
+fn self_copy_standard_library(string destination) -> string {
+    match (try_file_info("std")) {
+        Missing {
+            return "std directory is not in the current checkout";
+        }
+        Failed(message) {
+            return message;
+        }
+        Ok(is_file, is_directory, is_symlink, executable, size) {
+            if (!is_directory) {
+                return "std is not a directory";
+            }
+        }
+    }
+    string created = self_ensure_directory(destination);
+    if (created != "") {
+        return created;
+    }
+    match (try_list_directory("std")) {
+        Failed(message) {
+            return message;
+        }
+        Ok(names) {
+            int index = 0;
+            while (index < length(names)) {
+                string name = names[index];
+                string source = "std/" + name;
+                bool copy = false;
+                match (try_file_info(source)) {
+                    Ok(is_file, is_directory, is_symlink, executable, size) {
+                        copy = is_file;
+                    }
+                    Missing {
+                    }
+                    Failed(message) {
+                    }
+                }
+                if (copy) {
+                    string content = "";
+                    match (try_read_file(source)) {
+                        Failed(message) {
+                            return message;
+                        }
+                        Ok(text) {
+                            content = text;
+                        }
+                    }
+                    match (try_write_file(destination + "/" + name, content)) {
+                        Ok {
+                        }
+                        Failed(message) {
+                            return message;
+                        }
+                    }
+                }
+                index++;
+            }
+        }
+    }
+    return "";
+}
+
+fn self_default_prefix() -> string {
+    match (try_getenv("PERCY_PREFIX")) {
+        Set(value) {
+            if (value != "") {
+                return value;
+            }
+        }
+        Unset {
+        }
+    }
+    match (try_getenv("HOME")) {
+        Set(value) {
+            if (value != "") {
+                return value + "/.local";
+            }
+        }
+        Unset {
+        }
+    }
+    return "";
+}
+
+fn self_verify_installed(string installed) {
+    match (try_create_temp_directory("purr-self")) {
+        Failed(message) {
+            eprint("purr self: " + message);
+            exit(1);
+        }
+        Ok(directory) {
+            string stage = directory + "/purr-stage";
+            match (try_run_capture(installed, new string[] { "build", "purr.pcy", "-o", stage })) {
+                Failed(message) {
+                    eprint("purr self: installed binary did not run: " + message);
+                    exit(1);
+                }
+                Ok(status, output, errors) {
+                    if (status != 0) {
+                        eprint("purr self: installed binary could not rebuild purr.pcy");
+                        if (output != "") {
+                            eprint(output);
+                        }
+                        if (errors != "") {
+                            eprint(errors);
+                        }
+                        exit(1);
+                    }
+                }
+            }
+            if (self_path_exists(stage)) {
+                match (try_remove(stage)) {
+                    Ok {
+                    }
+                    Failed(message) {
+                        eprint("       note: could not remove " + stage + ": " + message);
+                    }
+                }
+            }
+            match (try_remove(directory)) {
+                Ok {
+                }
+                Failed(message) {
+                    eprint("       note: could not remove " + directory + ": " + message);
+                }
+            }
+        }
+    }
+}
+
+fn self_install(string prefix) {
+    if (prefix == "") {
+        eprint("purr self: no install prefix; set PERCY_PREFIX or HOME");
+        exit(1);
+    }
+    if (!self_path_exists("purr.pcy")) {
+        eprint("purr self: purr.pcy is not in the current directory");
+        exit(1);
+    }
+    string binary_directory = prefix + "/bin";
+    string library_directory = prefix + "/lib/percy/std";
+    string created = self_ensure_directory(prefix);
+    if (created != "") {
+        eprint("purr self: " + created);
+        exit(1);
+    }
+    created = self_ensure_directory(prefix + "/bin");
+    if (created != "") {
+        eprint("purr self: " + created);
+        exit(1);
+    }
+    created = self_ensure_directory(prefix + "/lib");
+    if (created != "") {
+        eprint("purr self: " + created);
+        exit(1);
+    }
+    created = self_ensure_directory(prefix + "/lib/percy");
+    if (created != "") {
+        eprint("purr self: " + created);
+        exit(1);
+    }
+
+    string installed = binary_directory + "/purr";
+    match (build_native("purr.pcy", installed)) {
+        Failed(message, output_text, notes) {
+            self_failure(message, output_text, notes);
+        }
+        Ok(warnings, notes) {
+            if (warnings != "") {
+                eprint(warnings);
+            }
+            if (notes != "") {
+                eprint(notes);
+            }
+        }
+    }
+    string library_error = self_copy_standard_library(library_directory);
+    if (library_error != "") {
+        eprint("purr self: " + library_error);
+        exit(1);
+    }
+
+    self_verify_installed(installed);
+    print("installed " + installed);
+    print("installed standard library at " + library_directory);
+    exit(0);
+}
+
+fn self_starts_with(string value, string prefix) -> bool {
+    if (length(prefix) > length(value)) {
+        return false;
+    }
+    return substring(value, 0, length(prefix)) == prefix;
+}
+
+fn self_update(string index) {
+    if (index == "") {
+        eprint("purr self: update requires --index <path-or-url>");
+        exit(2);
+    }
+    if (self_starts_with(index, "https://")) {
+        eprint("purr self: HTTPS seed transport is not implemented; use http://, file://, or a local path");
+        exit(1);
+    }
+    bool remote = self_starts_with(index, "http://");
+    string directory = index;
+    if (self_starts_with(directory, "file://")) {
+        directory = substring(directory, 7, length(directory));
+    }
+    if (length(directory) > 1 && directory[length(directory) - 1] == 47) {
+        directory = substring(directory, 0, length(directory) - 1);
+    }
+
+    string manifest_text = "";
+    if (remote) {
+        match (http_get(directory + "/seed.toml")) {
+            Failed(message) {
+                eprint("purr self: " + message);
+                exit(1);
+            }
+            Ok(status, body) {
+                if (status != 200) {
+                    eprint("purr self: seed index returned HTTP status " + self_decimal(status));
+                    exit(1);
+                }
+                manifest_text = body;
+            }
+        }
+    } else {
+        match (try_read_file(directory + "/seed.toml")) {
+            Failed(message) {
+                eprint("purr self: " + message);
+                exit(1);
+            }
+            Ok(text) {
+                manifest_text = text;
+            }
+        }
+    }
+    string seed_file = "";
+    string expected = "";
+    match (parse_seed_manifest(manifest_text)) {
+        Failed(message) {
+            eprint("purr self: " + message);
+            exit(1);
+        }
+        Ok(version, file, sha256) {
+            seed_file = file;
+            expected = sha256;
+        }
+    }
+
+    string artifact = "";
+    if (remote) {
+        match (http_get(directory + "/" + seed_file)) {
+            Failed(message) {
+                eprint("purr self: " + message);
+                exit(1);
+            }
+            Ok(status, body) {
+                if (status != 200) {
+                    eprint("purr self: seed artifact returned HTTP status " + self_decimal(status));
+                    exit(1);
+                }
+                artifact = body;
+            }
+        }
+    } else {
+        match (try_read_file(directory + "/" + seed_file)) {
+            Failed(message) {
+                eprint("purr self: " + message);
+                exit(1);
+            }
+            Ok(text) {
+                artifact = text;
+            }
+        }
+    }
+    string actual = sha256_hex(artifact);
+    if (actual != expected) {
+        eprint("purr self: seed checksum mismatch: expected " + expected + ", computed " + actual);
+        exit(1);
+    }
+
+    string current = "";
+    match (try_read_file("bootstrap/purr_seed.c")) {
+        Failed(message) {
+        }
+        Ok(text) {
+            current = text;
+        }
+    }
+    if (current == artifact) {
+        print("seed up to date");
+        exit(0);
+    }
+
+    string created = self_ensure_directory("bootstrap");
+    if (created != "") {
+        eprint("purr self: " + created);
+        exit(1);
+    }
+    match (try_write_file("bootstrap/purr_seed.c", artifact)) {
+        Ok {
+        }
+        Failed(message) {
+            eprint("purr self: " + message);
+            exit(1);
+        }
+    }
+    match (try_write_file("bootstrap/seed.toml", manifest_text)) {
+        Ok {
+        }
+        Failed(message) {
+            eprint("purr self: " + message);
+            exit(1);
+        }
+    }
+    print("updated bootstrap/purr_seed.c");
+    exit(0);
+}
+
+public fn run_self_command() {
+    string[] arguments = argv();
+    int count = length(arguments);
+    if (count <= 2) {
+        eprint("usage: purr self (build|install) [options]");
+        exit(2);
+    }
+    string command = arguments[2];
+    if (command == "-h" || command == "--help") {
+        print(self_help_text());
+        exit(0);
+    }
+
+    bool want_help = false;
+    bool bad = false;
+    string output = "purr.self";
+    string prefix = self_default_prefix();
+    string index = "";
+    int index_position = 3;
+    while (index_position < count) {
+        string argument = arguments[index_position];
+        if (argument == "-h" || argument == "--help") {
+            want_help = true;
+        } else if (argument == "-o" || argument == "--output") {
+            if (index_position + 1 >= count) {
+                bad = true;
+            } else {
+                output = arguments[index_position + 1];
+                index_position++;
+            }
+        } else if (argument == "--prefix") {
+            if (index_position + 1 >= count) {
+                bad = true;
+            } else {
+                prefix = arguments[index_position + 1];
+                index_position++;
+            }
+        } else if (argument == "--index") {
+            if (index_position + 1 >= count) {
+                bad = true;
+            } else {
+                index = arguments[index_position + 1];
+                index_position++;
+            }
+        } else {
+            bad = true;
+        }
+        index_position++;
+    }
+    if (want_help) {
+        print(self_help_text());
+        exit(0);
+    }
+    if (bad) {
+        eprint("usage: purr self build [--output <path>] | install [--prefix <path>] | update --index <path>");
+        exit(2);
+    }
+
+    if (command == "build") {
+        self_build(output);
+        return;
+    }
+    if (command == "install") {
+        self_install(prefix);
+        return;
+    }
+    if (command == "update") {
+        self_update(index);
+        return;
+    }
+    eprint("purr self: unknown command " + command);
+    exit(2);
+}

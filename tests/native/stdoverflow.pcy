@@ -1,0 +1,5 @@
+import "std/string.pcy";
+
+fn main() {
+    print(string_to_int("9223372036854775808"));
+}

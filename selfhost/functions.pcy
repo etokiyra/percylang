@@ -61,7 +61,8 @@ fn prepare_source(string source, string path, int id) -> PreparedModule {
                             id = id,
                             program = program,
                             expression_count = expression_count,
-                            type_ref_count = type_ref_count
+                            type_ref_count = type_ref_count,
+                            trusted_intrinsics = false
                         }
                     };
                 }

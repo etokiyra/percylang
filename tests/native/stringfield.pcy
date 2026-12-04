@@ -1,0 +1,22 @@
+struct Label {
+    string text;
+    int count;
+}
+
+fn main() {
+    Label label = Label { text = "a", count = 1 };
+    label.text += "b";
+    label.text += "c";
+    label.count += 2;
+    print(label.text);
+    print(label.count);
+
+    Label empty = Label { text = "", count = 0 };
+    empty.text += "x";
+    print(empty.text);
+    empty.text += empty.text;
+    print(empty.text);
+    empty.text += "!";
+    empty.text += "!";
+    print(empty.text);
+}

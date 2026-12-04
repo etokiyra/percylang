@@ -1,0 +1,537 @@
+// purr/test.pcy - the `purr test` command.
+//
+// A project's tests are ordinary Percy programs in tests/. Each top-level
+// .pcy file is compiled with the native backend, run with captured output, and
+// counted as passed when it exits with status 0. The standard library's
+// std/test.pcy provides the assertion helpers a test program normally uses.
+//
+// The command never writes into the project tree: every executable goes into a
+// private temporary directory that is removed before returning. The report is
+// on standard output: one "ok    <name>", "FAIL  <name>", or "skip  <name>"
+// line per test, labeled captured output under failures, a totals line with
+// passed/failed/skipped counts, and a final ok or FAILED verdict. Passing test
+// output stays hidden. --list prints the selected names without compiling.
+// Patterns match by substring, or by glob when they contain * or ?, and a
+// leading ! excludes. A test whose source has a "// purr:skip [reason]" line
+// comment is reported as skipped and is never compiled.
+
+import "build.pcy";
+import "project.pcy";
+
+public fn test_help_text() -> string {
+    return "Percy test runner\n" +
+        "\n" +
+        "Usage:\n" +
+        "  purr test [--native] [--list] [pattern]...\n" +
+        "\n" +
+        "Runs every .pcy program in tests/ as a test. A test passes when it\n" +
+        "exits with status 0. The report shows one line per test, a totals\n" +
+        "line with passed/failed/skipped counts, and a final ok or FAILED\n" +
+        "verdict; failure output is labeled. A test whose source contains a\n" +
+        "line comment starting with \"// purr:skip\" is skipped, and the text\n" +
+        "after the marker is its reason.\n" +
+        "\n" +
+        "Options:\n" +
+        "  --native    Use the native backend (the default)\n" +
+        "  --list      List the tests that would run; do not compile\n" +
+        "  -h, --help  Show this help\n" +
+        "\n" +
+        "Patterns keep test file names containing them. A pattern containing\n" +
+        "* or ? is a glob, and a leading ! excludes matches.";
+}
+
+fn test_decimal(int value) -> string {
+    if (value == 0) {
+        return "0";
+    }
+    string result = "";
+    int remaining = value;
+    while (remaining > 0) {
+        int digit = remaining % 10;
+        result = substring("0123456789", digit, digit + 1) + result;
+        remaining = remaining / 10;
+    }
+    return result;
+}
+
+fn test_ends_with(string value, string suffix) -> bool {
+    int value_size = length(value);
+    int suffix_size = length(suffix);
+    if (suffix_size > value_size) {
+        return false;
+    }
+    return substring(value, value_size - suffix_size, value_size) == suffix;
+}
+
+fn test_contains(string text, string needle) -> bool {
+    int needle_size = length(needle);
+    if (needle_size == 0) {
+        return true;
+    }
+    int index = 0;
+    while (index + needle_size <= length(text)) {
+        if (substring(text, index, index + needle_size) == needle) {
+            return true;
+        }
+        index++;
+    }
+    return false;
+}
+
+fn test_strip_final_newline(string text) -> string {
+    if (length(text) > 0 && text[length(text) - 1] == 10) {
+        return substring(text, 0, length(text) - 1);
+    }
+    return text;
+}
+
+fn test_trim(string text) -> string {
+    int start = 0;
+    int end = length(text);
+    while (start < end && (text[start] == 32 || text[start] == 9 ||
+        text[start] == 13 || text[start] == 10)) {
+        start++;
+    }
+    while (end > start && (text[end - 1] == 32 || text[end - 1] == 9 ||
+        text[end - 1] == 13 || text[end - 1] == 10)) {
+        end--;
+    }
+    return substring(text, start, end);
+}
+
+fn test_starts_with(string text, string prefix) -> bool {
+    if (length(prefix) > length(text)) {
+        return false;
+    }
+    return substring(text, 0, length(prefix)) == prefix;
+}
+
+fn test_glob(string text, int text_index, string pattern, int pattern_index) -> bool {
+    while (pattern_index < length(pattern)) {
+        int marker = pattern[pattern_index];
+        if (marker == 42) { // '*'
+            while (pattern_index < length(pattern) && pattern[pattern_index] == 42) {
+                pattern_index++;
+            }
+            if (pattern_index == length(pattern)) {
+                return true;
+            }
+            int index = text_index;
+            while (index <= length(text)) {
+                if (test_glob(text, index, pattern, pattern_index)) {
+                    return true;
+                }
+                index++;
+            }
+            return false;
+        }
+        if (text_index >= length(text)) {
+            return false;
+        }
+        if (marker != 63 && marker != text[text_index]) { // '?'
+            return false;
+        }
+        text_index++;
+        pattern_index++;
+    }
+    return text_index == length(text);
+}
+
+fn test_pattern_matches(string name, string pattern) -> bool {
+    if (test_contains(pattern, "*") || test_contains(pattern, "?")) {
+        return test_glob(name, 0, pattern, 0);
+    }
+    return test_contains(name, pattern);
+}
+
+// test_selected applies include patterns (any match) and !exclude patterns
+// (no match). An empty list selects everything.
+fn test_selected(string name, string[] patterns) -> bool {
+    if (length(patterns) == 0) {
+        return true;
+    }
+    bool has_include = false;
+    bool included = false;
+    int index = 0;
+    while (index < length(patterns)) {
+        string pattern = patterns[index];
+        bool exclude = false;
+        if (length(pattern) > 0 && pattern[0] == 33) { // '!'
+            exclude = true;
+            pattern = substring(pattern, 1, length(pattern));
+        }
+        bool matches = test_pattern_matches(name, pattern);
+        if (exclude) {
+            if (matches) {
+                return false;
+            }
+        } else {
+            has_include = true;
+            if (matches) {
+                included = true;
+            }
+        }
+        index++;
+    }
+    if (!has_include) {
+        return true;
+    }
+    return included;
+}
+
+struct SkipInfo {
+    bool skipped;
+    string reason;
+}
+
+// test_skip_info scans for a line comment whose trimmed text begins with
+// "purr:skip" followed by the end of the line, a space, or a tab.
+fn test_skip_info(string source) -> SkipInfo {
+    int start = 0;
+    while (start <= length(source)) {
+        int end = start;
+        while (end < length(source) && source[end] != 10) {
+            end++;
+        }
+        string line = test_trim(substring(source, start, end));
+        if (test_starts_with(line, "//")) {
+            string body = test_trim(substring(line, 2, length(line)));
+            if (test_starts_with(body, "purr:skip")) {
+                bool boundary = length(body) == 9 || body[9] == 32 || body[9] == 9;
+                if (boundary) {
+                    string reason = test_trim(substring(body, 9, length(body)));
+                    return SkipInfo { skipped = true, reason = reason };
+                }
+            }
+        }
+        if (end >= length(source)) {
+            break;
+        }
+        start = end + 1;
+    }
+    return SkipInfo { skipped = false, reason = "" };
+}
+
+fn test_path_exists(string path) -> bool {
+    match (try_file_info(path)) {
+        Missing {
+            return false;
+        }
+        Failed(message) {
+            return false;
+        }
+        Ok(is_file, is_directory, is_symlink, executable, size) {
+            return true;
+        }
+    }
+}
+
+// remove_test_output removes one executable this run created, returning a note
+// when it cannot.
+fn remove_test_output(string path) -> string {
+    if (!test_path_exists(path)) {
+        return "";
+    }
+    match (try_remove(path)) {
+        Ok {
+            return "";
+        }
+        Failed(message) {
+            return "       note: could not remove " + path + ": " + message + "\n";
+        }
+    }
+}
+
+fn remove_test_directory(string directory) -> string {
+    match (try_remove(directory)) {
+        Ok {
+            return "";
+        }
+        Failed(message) {
+            return "       note: could not remove " + directory + ": " + message + "\n";
+        }
+    }
+}
+
+// report_failed_build writes a build or launch failure: the FAIL line and the
+// diagnostic text.
+fn report_failed_build(string name, string label, string detail, string notes) {
+    print("FAIL  " + name + " (" + label + ")");
+    string cleaned = test_strip_final_newline(detail);
+    if (cleaned != "") {
+        print(cleaned);
+    }
+    string cleaned_notes = test_strip_final_newline(notes);
+    if (cleaned_notes != "") {
+        print(cleaned_notes);
+    }
+}
+
+// report_failed_run writes a non-zero test result: the FAIL line, then labeled
+// standard output and standard error when the test wrote either.
+fn report_failed_run(string name, int status, string output, string errors, string notes) {
+    print("FAIL  " + name + " (status " + test_decimal(status) + ")");
+    if (output != "") {
+        print("stdout:");
+        print(test_strip_final_newline(output));
+    }
+    if (errors != "") {
+        print("stderr:");
+        print(test_strip_final_newline(errors));
+    }
+    string cleaned_notes = test_strip_final_newline(notes);
+    if (cleaned_notes != "") {
+        print(cleaned_notes);
+    }
+}
+
+// run_one_test compiles and runs one test program. It returns 1 when the test
+// passed and 0 otherwise.
+fn run_one_test(string name, string source, string directory, int index) -> int {
+    string output = directory + "/" + test_decimal(index);
+    BuildResult built = build_native(source, output);
+    match (built) {
+        Failed(message, output_text, notes) {
+            string detail = message;
+            if (output_text != "") {
+                if (detail != "") {
+                    detail = detail + "\n";
+                }
+                detail = detail + output_text;
+            }
+            string cleanup = remove_test_output(output);
+            if (cleanup != "") {
+                if (notes != "") {
+                    notes = notes + "\n";
+                }
+                notes = notes + cleanup;
+            }
+            report_failed_build(name, "build", detail, notes);
+            return 0;
+        }
+        Ok(warnings, notes) {
+            if (warnings != "") {
+                eprint(warnings);
+            }
+            if (notes != "") {
+                eprint(notes);
+            }
+            match (try_run_capture(output, new string[0])) {
+                Failed(message) {
+                    string cleanup = remove_test_output(output);
+                    report_failed_build(name, "run", message, cleanup);
+                    return 0;
+                }
+                Ok(status, captured_output, captured_errors) {
+                    string cleanup = remove_test_output(output);
+                    if (status == 0) {
+                        print("ok    " + name);
+                        if (cleanup != "") {
+                            eprint(cleanup);
+                        }
+                        return 1;
+                    }
+                    report_failed_run(name, status, captured_output, captured_errors, cleanup);
+                    return 0;
+                }
+            }
+        }
+    }
+}
+
+// run_discovered_tests lists tests/, compiles and runs every top-level .pcy
+// file, and prints one line per test plus a summary.
+fn test_skip_of(string path) -> SkipInfo {
+    match (try_read_file(path)) {
+        Failed(message) {
+            return SkipInfo { skipped = false, reason = "" };
+        }
+        Ok(text) {
+            return test_skip_info(text);
+        }
+    }
+}
+
+fn run_discovered_tests(bool list_only, string[] patterns) {
+    match (discover_project()) {
+        Failed(message) {
+            eprint("purr test: " + message);
+            exit(1);
+        }
+        Library(name, source) {
+        }
+        Binary(name, source, target, output) {
+        }
+    }
+
+    match (try_file_info("tests")) {
+        Missing {
+            print("no tests found");
+            exit(0);
+        }
+        Failed(message) {
+            eprint("purr test: " + message);
+            exit(1);
+        }
+        Ok(is_file, is_directory, is_symlink, executable, size) {
+            if (!is_directory) {
+                eprint("purr test: tests is not a directory");
+                exit(1);
+            }
+        }
+    }
+
+    match (try_list_directory("tests")) {
+        Failed(message) {
+            eprint("purr test: " + message);
+            exit(1);
+        }
+        Ok(names) {
+            if (list_only) {
+                int listed = 0;
+                int index = 0;
+                while (index < length(names)) {
+                    string name = names[index];
+                    if (test_ends_with(name, ".pcy") && test_selected(name, patterns)) {
+                        string path = "tests/" + name;
+                        bool is_file = false;
+                        match (try_file_info(path)) {
+                            Ok(file, is_directory, is_symlink, executable, size) {
+                                is_file = file;
+                            }
+                            Missing {
+                            }
+                            Failed(message) {
+                            }
+                        }
+                        if (is_file) {
+                            SkipInfo info = test_skip_of(path);
+                            if (info.skipped) {
+                                if (info.reason != "") {
+                                    print(name + " (skip: " + info.reason + ")");
+                                } else {
+                                    print(name + " (skip)");
+                                }
+                            } else {
+                                print(name);
+                            }
+                            listed++;
+                        }
+                    }
+                    index++;
+                }
+                if (listed == 0) {
+                    print("no tests found");
+                }
+                exit(0);
+            }
+
+            match (try_create_temp_directory("purr-test")) {
+                Failed(message) {
+                    eprint("purr test: " + message);
+                    exit(1);
+                }
+                Ok(directory) {
+                    int passed = 0;
+                    int failed = 0;
+                    int skipped = 0;
+                    int total = 0;
+                    int index = 0;
+                    while (index < length(names)) {
+                        string name = names[index];
+                        if (test_ends_with(name, ".pcy") && test_selected(name, patterns)) {
+                            string path = "tests/" + name;
+                            bool is_file = false;
+                            match (try_file_info(path)) {
+                                Ok(file, is_directory, is_symlink, executable, size) {
+                                    is_file = file;
+                                }
+                                Missing {
+                                }
+                                Failed(message) {
+                                }
+                            }
+                            if (is_file) {
+                                total++;
+                                SkipInfo info = test_skip_of(path);
+                                if (info.skipped) {
+                                    skipped++;
+                                    if (info.reason != "") {
+                                        print("skip  " + name + " (" + info.reason + ")");
+                                    } else {
+                                        print("skip  " + name);
+                                    }
+                                } else {
+                                    passed += run_one_test(name, path, directory, index);
+                                }
+                            }
+                        }
+                        index++;
+                    }
+                    string cleanup = remove_test_directory(directory);
+                    if (cleanup != "") {
+                        eprint(cleanup);
+                    }
+                    failed = total - passed - skipped;
+                    if (total == 0) {
+                        print("no tests found");
+                        exit(0);
+                    }
+                    string summary = test_decimal(total);
+                    if (total == 1) {
+                        summary += " test: ";
+                    } else {
+                        summary += " tests: ";
+                    }
+                    summary += test_decimal(passed) + " passed, " +
+                        test_decimal(failed) + " failed, " + test_decimal(skipped) + " skipped";
+                    print(summary);
+                    if (failed == 0) {
+                        print("ok");
+                        exit(0);
+                    }
+                    print("FAILED");
+                    exit(1);
+                }
+            }
+        }
+    }
+}
+
+// run_test_command parses `purr test` arguments and runs the tests. Help wins
+// over every other argument; --native is accepted and is already the default.
+public fn run_test_command() {
+    string[] arguments = argv();
+    int count = length(arguments);
+    bool want_help = false;
+    bool bad = false;
+    bool list_only = false;
+    string[] patterns = new string[0];
+    int index = 2;
+    while (index < count) {
+        string argument = arguments[index];
+        if (argument == "-h" || argument == "--help") {
+            want_help = true;
+        } else if (argument == "--native") {
+            // The native backend is already the only build path.
+        } else if (argument == "--list") {
+            list_only = true;
+        } else if (length(argument) > 0 && argument[0] == 45) {
+            bad = true;
+        } else if (argument == "!") {
+            bad = true;
+        } else {
+            push(patterns, argument);
+        }
+        index++;
+    }
+    if (want_help) {
+        print(test_help_text());
+        exit(0);
+    }
+    if (bad) {
+        eprint("usage: purr test [--native] [--list] [pattern]...");
+        exit(2);
+    }
+    run_discovered_tests(list_only, patterns);
+}

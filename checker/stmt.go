@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"strings"
 
 	"percy/parser"
 )
@@ -94,6 +95,9 @@ func (c *checker) checkVarDecl(declaration *parser.VarDeclStmt, scope *Scope) er
 			return err
 		}
 		context := fmt.Sprintf("initializer for variable %q", declaration.Name)
+		if strings.HasPrefix(declaration.Name, "__pcy_for_iter_") {
+			context = "for-in collection"
+		}
 		if err := c.requireSameType(TypeMismatch, initializerType, declaredType, declaration.Initializer.Pos(), context); err != nil {
 			return err
 		}

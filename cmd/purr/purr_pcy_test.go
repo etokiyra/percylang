@@ -34,8 +34,10 @@ func buildGoPurr(t *testing.T) string {
 func buildPurrPcyWithGo(t *testing.T) string {
 	t.Helper()
 	return cachedBuild(t, "purr-pcy-go", cachedBuildHash(t, "purr-pcy-go", []string{
+		repoPath(t, "..", "..", "purr.pcy"),
 		repoPath(t, "..", "..", "purr"),
 		repoPath(t, "..", "..", "selfhost"),
+		repoPath(t, "..", "..", "std"),
 		repoPath(t, "..", "..", "runtime", "csrc"),
 	}), func(output string) error {
 		var diagnostics bytes.Buffer
@@ -52,7 +54,10 @@ func buildPurrPcyWithGo(t *testing.T) string {
 func buildPurrPcyWithPercy(t *testing.T, stage1 string) string {
 	t.Helper()
 	key := cachedBuildHash(t, "purr-pcy-percy", []string{
+		repoPath(t, "..", "..", "purr.pcy"),
 		repoPath(t, "..", "..", "purr"),
+		repoPath(t, "..", "..", "selfhost"),
+		repoPath(t, "..", "..", "std"),
 		repoPath(t, "..", "..", "runtime", "csrc"),
 	}) + "-" + fileHash(t, stage1)
 	return cachedBuild(t, "purr-pcy-percy", key, func(output string) error {
@@ -77,6 +82,14 @@ func purrUsageText() string {
 		"Usage:\n" +
 		"  purr build <file.pcy> [-o <output>]   Compile a Percy source file\n" +
 		"  purr run <file.pcy>                   Compile and run a Percy source file\n" +
+		"  purr test [--native]                  Run the project's tests\n" +
+		"  purr fmt <path>... [--check]         Format files or directory trees\n" +
+		"  purr doc <file.pcy>                  Print Markdown documentation\n" +
+		"  purr lock [--check]                   Write or verify purr.lock\n" +
+		"  purr install [--check]                Install vendored dependencies\n" +
+		"  purr fetch [--check]                  Fetch dependencies into the cache\n" +
+		"  purr publish <name> <version>         Publish a package to the registry\n" +
+		"  purr self (build|install)             Build or install the toolchain\n" +
 		"  purr new [--lib] <name>               Create a new project\n" +
 		"  purr help                             Show this help\n" +
 		"\n" +
@@ -735,5 +748,57 @@ func TestPurrPcyNativeBuild(t *testing.T) {
 	direct := runPurrPcy(t, purr, directory, []string{"run", "--native", source})
 	if direct.status != 0 || direct.stderr != "" || direct.stdout != string(expected) {
 		t.Fatalf("run --native: status %d, stdout %q, stderr %q", direct.status, direct.stdout, direct.stderr)
+	}
+}
+
+// TestPurrPcyNativeStandardLibrary builds and runs the standard-library fixture
+// through the shipped native tool, including the installed-home discovery path.
+func TestPurrPcyNativeStandardLibrary(t *testing.T) {
+	requireToolchain(t)
+	purr := buildPurrPcyWithGo(t)
+	directory := t.TempDir()
+	source := repoPath(t, "..", "..", "tests", "std_string.pcy")
+	expected, err := os.ReadFile(repoPath(t, "..", "..", "tests", "std_string.expected"))
+	if err != nil {
+		t.Fatalf("reading expected output: %v", err)
+	}
+
+	native := filepath.Join(directory, "std-string-native")
+	built := runPurrPcy(t, purr, directory, []string{"build", "--native", source, "-o", native})
+	if built.status != 0 || built.stderr != "" || built.stdout != "built "+native+"\n" {
+		t.Fatalf("native build: status %d, stdout %q, stderr %q", built.status, built.stdout, built.stderr)
+	}
+	run := runExternal(t, native, nil, directory, []string{"PATH=/nonexistent"})
+	if run.status != 0 || run.stderr != "" || run.stdout != string(expected) {
+		t.Fatalf("native run: status %d, stdout %q, stderr %q", run.status, run.stdout, run.stderr)
+	}
+
+	direct := runPurrPcy(t, purr, directory, []string{"run", "--native", source})
+	if direct.status != 0 || direct.stderr != "" || direct.stdout != string(expected) {
+		t.Fatalf("run --native: status %d, stdout %q, stderr %q", direct.status, direct.stdout, direct.stderr)
+	}
+
+	// Installed layout: the project has no std ancestor, so discovery must use
+	// $HOME/.local/lib/percy/std.
+	home := t.TempDir()
+	libraryDirectory := filepath.Join(home, ".local", "lib", "percy", "std")
+	if err := os.MkdirAll(libraryDirectory, 0o755); err != nil {
+		t.Fatalf("creating installed library directory: %v", err)
+	}
+	librarySource, err := os.ReadFile(repoPath(t, "..", "..", "std", "string.pcy"))
+	if err != nil {
+		t.Fatalf("reading std/string.pcy: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(libraryDirectory, "string.pcy"), librarySource, 0o644); err != nil {
+		t.Fatalf("installing std/string.pcy: %v", err)
+	}
+	project := t.TempDir()
+	projectSource := filepath.Join(project, "main.pcy")
+	if err := os.WriteFile(projectSource, []byte("import \"std/string.pcy\";\nfn main() {\n    print(to_upper(\"installed\"));\n}\n"), 0o644); err != nil {
+		t.Fatalf("writing the project source: %v", err)
+	}
+	homeRun := runExternal(t, purr, []string{"run", "--native", projectSource}, project, []string{"HOME=" + home, "PERCY_STD_ROOT="})
+	if homeRun.status != 0 || homeRun.stderr != "" || homeRun.stdout != "INSTALLED\n" {
+		t.Fatalf("home discovery: status %d, stdout %q, stderr %q", homeRun.status, homeRun.stdout, homeRun.stderr)
 	}
 }

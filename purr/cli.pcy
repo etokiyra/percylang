@@ -4,8 +4,16 @@
 // compiler modules; run compiles to a temporary executable and executes it.
 
 import "build.pcy";
+import "doc.pcy";
+import "fetch.pcy";
+import "fmt.pcy";
+import "install.pcy";
+import "lock.pcy";
 import "new.pcy";
 import "project.pcy";
+import "publish.pcy";
+import "self.pcy";
+import "test.pcy";
 
 fn usage_text() -> string {
     return "Percy compiler\n" +
@@ -13,6 +21,14 @@ fn usage_text() -> string {
         "Usage:\n" +
         "  purr build <file.pcy> [-o <output>]   Compile a Percy source file\n" +
         "  purr run <file.pcy>                   Compile and run a Percy source file\n" +
+        "  purr test [--native]                  Run the project's tests\n" +
+        "  purr fmt <path>... [--check]         Format files or directory trees\n" +
+        "  purr doc <file.pcy>                  Print Markdown documentation\n" +
+        "  purr lock [--check]                   Write or verify purr.lock\n" +
+        "  purr install [--check]                Install vendored dependencies\n" +
+        "  purr fetch [--check]                  Fetch dependencies into the cache\n" +
+        "  purr publish <name> <version>         Publish a package to the registry\n" +
+        "  purr self (build|install)             Build or install the toolchain\n" +
         "  purr new [--lib] <name>               Create a new project\n" +
         "  purr help                             Show this help\n" +
         "\n" +
@@ -304,6 +320,27 @@ fn report_build_failure(string message, string output_text, string notes) {
     }
 }
 
+// verify_project_dependencies enforces purr.lock for a project that declares
+// dependencies. It is a build/run precondition even though imports are still
+// ordinary source paths; the lock and vendor tree must at least agree.
+fn verify_project_dependencies(string command) {
+    string manifest = "";
+    match (try_read_file("purr.toml")) {
+        Failed(message) {
+            eprint(command + ": " + message);
+            exit(1);
+        }
+        Ok(text) {
+            manifest = text;
+        }
+    }
+    string error = verify_project_lock(manifest);
+    if (error != "") {
+        eprint(command + ": " + error);
+        exit(1);
+    }
+}
+
 fn run_project_build() {
     match (discover_project()) {
         Failed(message) {
@@ -315,6 +352,7 @@ fn run_project_build() {
             exit(1);
         }
         Binary(name, source, target, output) {
+            verify_project_dependencies("purr build");
             ProjectTarget prepared = prepare_project_target(target);
             if (prepared.error != "") {
                 eprint("purr build: " + prepared.error);
@@ -352,6 +390,7 @@ fn run_project_run() {
             exit(1);
         }
         Binary(name, source, target, output) {
+            verify_project_dependencies("purr run");
             ProjectTarget prepared = prepare_project_target(target);
             if (prepared.error != "") {
                 eprint("purr run: " + prepared.error);
@@ -558,6 +597,38 @@ public fn run_cli() {
     }
     if (command == "run") {
         run_run(arguments, count);
+        return;
+    }
+    if (command == "test") {
+        run_test_command();
+        return;
+    }
+    if (command == "fmt") {
+        run_fmt_command();
+        return;
+    }
+    if (command == "doc") {
+        run_doc_command();
+        return;
+    }
+    if (command == "lock") {
+        run_lock_command();
+        return;
+    }
+    if (command == "install") {
+        run_install_command();
+        return;
+    }
+    if (command == "fetch") {
+        run_fetch_command();
+        return;
+    }
+    if (command == "self") {
+        run_self_command();
+        return;
+    }
+    if (command == "publish") {
+        run_publish_command();
         return;
     }
 

@@ -1,0 +1,248 @@
+// std/ec.pcy - ECDSA verification over NIST P-256 (secp256r1).
+//
+// The curve arithmetic uses Jacobian coordinates, with every field element
+// held in Montgomery form inside a BigContext, and ECDSA verification follows
+// SEC 1: w = s^-1 mod n, u1 = e*w, u2 = r*w, check x(u1*G + u2*Q) mod n == r.
+// The cofactor is one, so no cofactor multiplication is needed. Only the
+// uncompressed point encoding (0x04 || X || Y) is accepted.
+
+import "sha256.pcy";
+import "crypto.pcy";
+import "bigint.pcy";
+
+public union EcResult {
+    Ok { bool valid; }
+    Failed { string message; }
+}
+
+struct JacobianPoint {
+    int[] x;
+    int[] y;
+    int[] z;
+}
+
+fn ec_p256_p() -> byte[] {
+    return crypto_from_hex("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff");
+}
+
+fn ec_p256_n() -> byte[] {
+    return crypto_from_hex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
+}
+
+fn ec_p256_b() -> byte[] {
+    return crypto_from_hex("5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b");
+}
+
+fn ec_p256_gx() -> byte[] {
+    return crypto_from_hex("6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296");
+}
+
+fn ec_p256_gy() -> byte[] {
+    return crypto_from_hex("4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5");
+}
+
+fn ec_p256_p_minus_two() -> byte[] {
+    return crypto_from_hex("ffffffff00000001000000000000000000000000fffffffffffffffffffffffd");
+}
+
+fn ec_p256_n_minus_two() -> byte[] {
+    return crypto_from_hex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63254f");
+}
+
+fn ec_zero() -> int[] {
+    int[] value = new int[1];
+    value[0] = 0;
+    return value;
+}
+
+fn ec_point_infinity() -> JacobianPoint {
+    return JacobianPoint { x = ec_zero(), y = ec_zero(), z = ec_zero() };
+}
+
+fn ec_field_mul(BigContext field, int[] left, int[] right) -> int[] {
+    return big_context_mul(field, left, right);
+}
+
+// ec_field_add and ec_field_sub operate on Montgomery-form elements; addition
+// and subtraction commute with the Montgomery scaling, so no conversion is
+// needed.
+fn ec_field_add(int[] left, int[] right, int[] modulus) -> int[] {
+    return big_mod_add(left, right, modulus);
+}
+
+fn ec_field_sub(int[] left, int[] right, int[] modulus) -> int[] {
+    return big_mod_sub(left, right, modulus);
+}
+
+fn ec_point_double(JacobianPoint point, BigContext field, int[] modulus) -> JacobianPoint {
+    if (big_is_zero(point.z) || big_is_zero(point.y)) {
+        return ec_point_infinity();
+    }
+    int[] delta = ec_field_mul(field, point.z, point.z);
+    int[] gamma = ec_field_mul(field, point.y, point.y);
+    int[] beta = ec_field_mul(field, point.x, gamma);
+    int[] alpha = ec_field_mul(field,
+        ec_field_sub(point.x, delta, modulus),
+        ec_field_add(point.x, delta, modulus));
+    alpha = ec_field_add(ec_field_add(alpha, alpha, modulus), alpha, modulus);
+    int[] beta_two = ec_field_add(beta, beta, modulus);
+    int[] beta_four = ec_field_add(beta_two, beta_two, modulus);
+    int[] beta_eight = ec_field_add(beta_four, beta_four, modulus);
+    int[] x3 = ec_field_sub(ec_field_mul(field, alpha, alpha), beta_eight, modulus);
+
+    int[] y_plus_z = ec_field_add(point.y, point.z, modulus);
+    int[] z3 = ec_field_sub(ec_field_sub(
+        ec_field_mul(field, y_plus_z, y_plus_z), gamma, modulus), delta, modulus);
+
+    int[] gamma_squared = ec_field_mul(field, gamma, gamma);
+    int[] gamma_two = ec_field_add(gamma_squared, gamma_squared, modulus);
+    int[] gamma_four = ec_field_add(gamma_two, gamma_two, modulus);
+    int[] gamma_eight = ec_field_add(gamma_four, gamma_four, modulus);
+    int[] y3 = ec_field_sub(
+        ec_field_mul(field, alpha, ec_field_sub(beta_four, x3, modulus)),
+        gamma_eight, modulus);
+    return JacobianPoint { x = x3, y = y3, z = z3 };
+}
+
+fn ec_point_add(JacobianPoint left, JacobianPoint right, BigContext field,
+    int[] modulus) -> JacobianPoint {
+    if (big_is_zero(left.z)) {
+        return right;
+    }
+    if (big_is_zero(right.z)) {
+        return left;
+    }
+    int[] z1z1 = ec_field_mul(field, left.z, left.z);
+    int[] z2z2 = ec_field_mul(field, right.z, right.z);
+    int[] u1 = ec_field_mul(field, left.x, z2z2);
+    int[] u2 = ec_field_mul(field, right.x, z1z1);
+    int[] s1 = ec_field_mul(field, ec_field_mul(field, left.y, right.z), z2z2);
+    int[] s2 = ec_field_mul(field, ec_field_mul(field, right.y, left.z), z1z1);
+    int[] h = ec_field_sub(u2, u1, modulus);
+    int[] r = ec_field_sub(s2, s1, modulus);
+    if (big_is_zero(h)) {
+        if (big_is_zero(r)) {
+            return ec_point_double(left, field, modulus);
+        }
+        return ec_point_infinity();
+    }
+    int[] hh = ec_field_mul(field, h, h);
+    int[] hhh = ec_field_mul(field, h, hh);
+    int[] v = ec_field_mul(field, u1, hh);
+    int[] x3 = ec_field_sub(ec_field_sub(
+        ec_field_mul(field, r, r), hhh, modulus),
+        ec_field_add(v, v, modulus), modulus);
+    int[] y3 = ec_field_sub(
+        ec_field_mul(field, r, ec_field_sub(v, x3, modulus)),
+        ec_field_mul(field, s1, hhh), modulus);
+    int[] z3 = ec_field_mul(field, ec_field_mul(field, left.z, right.z), h);
+    return JacobianPoint { x = x3, y = y3, z = z3 };
+}
+
+fn ec_scalar_bit(int[] scalar, int bit) -> int {
+    int limb = bit / 24;
+    if (limb >= length(scalar)) {
+        return 0;
+    }
+    return (scalar[limb] >> (bit % 24)) & 1;
+}
+
+fn ec_multiply(int[] x, int[] y, int[] scalar, BigContext field,
+    int[] modulus) -> JacobianPoint {
+    JacobianPoint result = ec_point_infinity();
+    JacobianPoint base = JacobianPoint {
+        x = x,
+        y = y,
+        z = big_context_one(field)
+    };
+    int bit = 255;
+    while (bit >= 0) {
+        result = ec_point_double(result, field, modulus);
+        if (ec_scalar_bit(scalar, bit) == 1) {
+            result = ec_point_add(result, base, field, modulus);
+        }
+        bit--;
+    }
+    return result;
+}
+
+fn ec_public_key_coordinates(byte[] public_key) -> EcResult {
+    if (length(public_key) != 65 || int_from_byte(public_key[0]) != 4) {
+        return EcResult.Failed { message = "unsupported public key point encoding" };
+    }
+    return EcResult.Ok { valid = true };
+}
+
+// p256_verify checks an ECDSA signature over SHA-256. r_bytes and s_bytes are
+// the DER INTEGER contents; the point is the uncompressed public key.
+public fn p256_verify(byte[] public_key, byte[] message, byte[] r_bytes,
+    byte[] s_bytes) -> EcResult {
+    match (ec_public_key_coordinates(public_key)) {
+        Failed(message) {
+            return EcResult.Failed { message = message };
+        }
+        Ok(ignored) {
+        }
+    }
+    byte[] prime_bytes = ec_p256_p();
+    byte[] order_bytes = ec_p256_n();
+    BigContext field = big_context(prime_bytes);
+    BigContext order = big_context(order_bytes);
+    int[] modulus = field.modulus;
+
+    byte[] x_bytes = new byte[32];
+    byte[] y_bytes = new byte[32];
+    int index = 0;
+    while (index < 32) {
+        x_bytes[index] = public_key[1 + index];
+        y_bytes[index] = public_key[33 + index];
+        index++;
+    }
+    if (!big_is_less(x_bytes, prime_bytes) || !big_is_less(y_bytes, prime_bytes)) {
+        return EcResult.Ok { valid = false };
+    }
+    int[] r = big_from_bytes(r_bytes);
+    int[] s = big_from_bytes(s_bytes);
+    if (big_is_zero(r) || big_compare(r, order.modulus) >= 0) {
+        return EcResult.Ok { valid = false };
+    }
+    if (big_is_zero(s) || big_compare(s, order.modulus) >= 0) {
+        return EcResult.Ok { valid = false };
+    }
+
+    int[] x = big_context_encode(field, big_from_bytes(x_bytes));
+    int[] y = big_context_encode(field, big_from_bytes(y_bytes));
+    int[] curve_b = big_context_encode(field, big_from_bytes(ec_p256_b()));
+
+    // The public key must satisfy y^2 = x^3 - 3x + b.
+    int[] y_squared = ec_field_mul(field, y, y);
+    int[] x_squared = ec_field_mul(field, x, x);
+    int[] x_cubed = ec_field_mul(field, x_squared, x);
+    int[] three_x = ec_field_add(ec_field_add(x, x, modulus), x, modulus);
+    int[] right_side = ec_field_add(
+        ec_field_sub(x_cubed, three_x, modulus), curve_b, modulus);
+    if (big_compare(y_squared, right_side) != 0) {
+        return EcResult.Ok { valid = false };
+    }
+
+    byte[] digest = sha256_bytes(message);
+    int[] e = big_mod_reduce(big_from_bytes(digest), order.modulus);
+    int[] w = big_context_modexp(order, s, ec_p256_n_minus_two());
+    int[] u1 = big_mod_mul(order, e, w);
+    int[] u2 = big_mod_mul(order, r, w);
+
+    int[] generator_x = big_context_encode(field, big_from_bytes(ec_p256_gx()));
+    int[] generator_y = big_context_encode(field, big_from_bytes(ec_p256_gy()));
+    JacobianPoint first = ec_multiply(generator_x, generator_y, u1, field, modulus);
+    JacobianPoint second = ec_multiply(x, y, u2, field, modulus);
+    JacobianPoint sum = ec_point_add(first, second, field, modulus);
+    if (big_is_zero(sum.z)) {
+        return EcResult.Ok { valid = false };
+    }
+    int[] z_inverse = big_context_modexp_montgomery(field, sum.z, ec_p256_p_minus_two());
+    int[] z_inverse_squared = ec_field_mul(field, z_inverse, z_inverse);
+    int[] affine_x_montgomery = ec_field_mul(field, sum.x, z_inverse_squared);
+    int[] affine_x = big_context_decode(field, affine_x_montgomery);
+    affine_x = big_mod_reduce(affine_x, order.modulus);
+    return EcResult.Ok { valid = big_compare(affine_x, r) == 0 };
+}

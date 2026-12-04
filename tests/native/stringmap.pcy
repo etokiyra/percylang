@@ -1,0 +1,13 @@
+fn main() {
+    map[string]string names = new map[string]string;
+    names["a"] = "x";
+    names["a"] += "y";
+    print(names["a"]);
+    names["a"] += names["a"];
+    print(names["a"]);
+
+    map[string]int counts = new map[string]int;
+    counts["k"] = 2;
+    counts["k"] += 3;
+    print(counts["k"]);
+}

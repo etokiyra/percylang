@@ -230,8 +230,8 @@ fn new_lowering(SemanticModel model) -> Lowering {
         literal_pool = new map[string]int,
         allocator = AllocShell { alloc = 0, map_shell = 0, collect = 0, mark_at = 0, scan_heap = 0, ledger_at = 0, heap_blob = 0 },
         strings = StringShell { length = 0, equal = 0, concat = 0, copy = 0 },
-        arrays = ArrayShell { new_array = 0, at = 0, length = 0, push = 0, zero_bytes = 0, string_to_bytes = 0, bytes_to_string = 0, string_at = 0, substring = 0, fail_shift = 0, fail_blob = 0, write_blob_fd = 0, write_int_fd = 0, eprint_space = 0, eprint_newline = 0, eprint_true = 0, eprint_false = 0 },
-        maps = MapShell { new_map = 0, at = 0, set = 0, has = 0, length = 0, fail_blob = 0 },
+        arrays = ArrayShell { new_array = 0, at = 0, length = 0, push = 0, slice = 0, zero_bytes = 0, string_to_bytes = 0, bytes_to_string = 0, string_at = 0, substring = 0, fail_shift = 0, fail_blob = 0, write_blob_fd = 0, write_int_fd = 0, eprint_space = 0, eprint_newline = 0, eprint_true = 0, eprint_false = 0 },
+        maps = MapShell { new_map = 0, at = 0, set = 0, has = 0, remove = 0, keys = 0, length = 0, fail_blob = 0 },
         maps_needed = false,
         string_print = -1,
         string_print_raw = -1,
@@ -563,8 +563,8 @@ fn lower_expression(Lowering lowering, Expr expression) -> int {
         VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) {
             return lower_variant_literal(lowering, type_ref, variant, fields, field_count, position_of_token(variant));
         }
-        NewArray(node_id, at, element, length) {
-            return lower_array_creation(lowering, element, length, position_of_token(at));
+        NewArray(node_id, at, element, length, elements, element_count, literal) {
+            return lower_array_creation(lowering, element, length, elements, element_count, literal, position_of_token(at));
         }
         NewMap(node_id, at, map_type) {
             return lower_map_creation(lowering, map_type, position_of_token(at));
@@ -753,7 +753,7 @@ fn lower_increment(Lowering lowering, Token operator, Expr operand, bool postfix
         Call(node_id, open_paren, callee, arguments, argument_count) { }
         StructLiteral(node_id, type_ref, open_brace, fields, field_count) { }
         VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) { }
-        NewArray(node_id, at, element, length) { }
+        NewArray(node_id, at, element, length, elements, element_count, literal) { }
         NewMap(node_id, at, map_type) { }
     }
     fail_at(lowering, at, "++ and -- are supported on local variables, struct fields, and array elements");
@@ -1353,22 +1353,35 @@ fn lower_member_assign(Lowering lowering, string op, Position at, Expr whole, Ex
         }
         NativeType folded_shape = NativeType.Int;
         bool floating = false;
+        bool concatenating = false;
         match (field_type.kind) {
             Int { folded_shape = NativeType.Int; }
             Float { folded_shape = NativeType.Float; floating = true; }
-            Bool { fail_at(lowering, at, "compound assignment is supported on int and float struct fields only"); return -1; }
-            Byte { fail_at(lowering, at, "compound assignment is supported on int and float struct fields only"); return -1; }
-            String { fail_at(lowering, at, "compound assignment is supported on int and float struct fields only"); return -1; }
-            Array { fail_at(lowering, at, "compound assignment is supported on int and float struct fields only"); return -1; }
-            Struct { fail_at(lowering, at, "compound assignment is supported on int and float struct fields only"); return -1; }
-            Enum { fail_at(lowering, at, "compound assignment is supported on int and float struct fields only"); return -1; }
-            Union { fail_at(lowering, at, "compound assignment is supported on int and float struct fields only"); return -1; }
-            Map { fail_at(lowering, at, "compound assignment is supported on int and float struct fields only"); return -1; }
+            Bool { fail_at(lowering, at, "compound assignment is supported on int, float, and string struct fields only"); return -1; }
+            Byte { fail_at(lowering, at, "compound assignment is supported on int, float, and string struct fields only"); return -1; }
+            String {
+                if (op != "+=") {
+                    fail_at(lowering, at, "string struct fields support only += compound assignment");
+                    return -1;
+                }
+                folded_shape = NativeType.Ref;
+                concatenating = true;
+            }
+            Array { fail_at(lowering, at, "compound assignment is supported on int, float, and string struct fields only"); return -1; }
+            Struct { fail_at(lowering, at, "compound assignment is supported on int, float, and string struct fields only"); return -1; }
+            Enum { fail_at(lowering, at, "compound assignment is supported on int, float, and string struct fields only"); return -1; }
+            Union { fail_at(lowering, at, "compound assignment is supported on int, float, and string struct fields only"); return -1; }
+            Map { fail_at(lowering, at, "compound assignment is supported on int, float, and string struct fields only"); return -1; }
             None { fail_at(lowering, at, "invalid values cannot be lowered"); return -1; }
             Void { fail_at(lowering, at, "void values cannot be lowered"); return -1; }
         }
         int folded = new_temporary(lowering.body, folded_shape);
-        if (floating) {
+        if (concatenating) {
+            int[] concat_arguments = new int[2];
+            concat_arguments[0] = current;
+            concat_arguments[1] = assigned;
+            push_instruction(lowering.body, Instruction.Call { target = folded, function = lowering.strings.concat, arguments = concat_arguments, argument_count = 2 });
+        } else if (floating) {
             if (op == "+=") {
                 push_instruction(lowering.body, Instruction.AddFloat { target = folded, left = current, right = assigned });
             } else {
@@ -1819,22 +1832,35 @@ fn lower_map_assign(Lowering lowering, string op, Position at, Expr whole, Expr 
         }
         NativeType folded_shape = NativeType.Int;
         bool floating = false;
+        bool concatenating = false;
         match (value_type.kind) {
             Int { folded_shape = NativeType.Int; }
             Float { folded_shape = NativeType.Float; floating = true; }
-            Bool { fail_at(lowering, at, "compound assignment is supported on int and float map values only"); return -1; }
-            Byte { fail_at(lowering, at, "compound assignment is supported on int and float map values only"); return -1; }
-            String { fail_at(lowering, at, "compound assignment is supported on int and float map values only"); return -1; }
-            Array { fail_at(lowering, at, "compound assignment is supported on int and float map values only"); return -1; }
-            Struct { fail_at(lowering, at, "compound assignment is supported on int and float map values only"); return -1; }
-            Enum { fail_at(lowering, at, "compound assignment is supported on int and float map values only"); return -1; }
-            Union { fail_at(lowering, at, "compound assignment is supported on int and float map values only"); return -1; }
-            Map { fail_at(lowering, at, "compound assignment is supported on int and float map values only"); return -1; }
+            Bool { fail_at(lowering, at, "compound assignment is supported on int, float, and string map values only"); return -1; }
+            Byte { fail_at(lowering, at, "compound assignment is supported on int, float, and string map values only"); return -1; }
+            String {
+                if (op != "+=") {
+                    fail_at(lowering, at, "string map values support only += compound assignment");
+                    return -1;
+                }
+                folded_shape = NativeType.Ref;
+                concatenating = true;
+            }
+            Array { fail_at(lowering, at, "compound assignment is supported on int, float, and string map values only"); return -1; }
+            Struct { fail_at(lowering, at, "compound assignment is supported on int, float, and string map values only"); return -1; }
+            Enum { fail_at(lowering, at, "compound assignment is supported on int, float, and string map values only"); return -1; }
+            Union { fail_at(lowering, at, "compound assignment is supported on int, float, and string map values only"); return -1; }
+            Map { fail_at(lowering, at, "compound assignment is supported on int, float, and string map values only"); return -1; }
             None { fail_at(lowering, at, "invalid values cannot be lowered"); return -1; }
             Void { fail_at(lowering, at, "void values cannot be lowered"); return -1; }
         }
         int folded = new_temporary(lowering.body, folded_shape);
-        if (floating) {
+        if (concatenating) {
+            int[] concat_arguments = new int[2];
+            concat_arguments[0] = current;
+            concat_arguments[1] = assigned;
+            push_instruction(lowering.body, Instruction.Call { target = folded, function = lowering.strings.concat, arguments = concat_arguments, argument_count = 2 });
+        } else if (floating) {
             if (op == "+=") {
                 push_instruction(lowering.body, Instruction.AddFloat { target = folded, left = current, right = assigned });
             } else {
@@ -1884,8 +1910,94 @@ fn lower_map_has_call(Lowering lowering, Expr[] arguments, int argument_count, P
     return target;
 }
 
-// lower_index_read reads one array element, or reports the unsupported string
-// indexing case rather than handing a string object to the array runtime.
+// lower_map_remove_call lowers remove(map, key) through the runtime shell.
+fn lower_map_remove_call(Lowering lowering, Expr[] arguments, int argument_count, Position open_paren) -> int {
+    if (argument_count != 2) {
+        fail_at(lowering, open_paren, "remove is supported with exactly two arguments");
+        return -1;
+    }
+    int table = lower_expression(lowering, arguments[0]);
+    if (failed(lowering)) {
+        return -1;
+    }
+    int key = lower_expression(lowering, arguments[1]);
+    if (failed(lowering)) {
+        return -1;
+    }
+    int target = new_temporary(lowering.body, NativeType.Bool);
+    int[] call_arguments = new int[2];
+    call_arguments[0] = table;
+    call_arguments[1] = key;
+    push_instruction(lowering.body, Instruction.Call { target = target, function = lowering.maps.remove, arguments = call_arguments, argument_count = 2 });
+    return target;
+}
+
+
+// lower_array_slice_call lowers an array slice through the runtime shell.
+fn lower_array_slice_call(Lowering lowering, Expr[] arguments, int argument_count, Position open_paren) -> int {
+    if (argument_count != 3) {
+        fail_at(lowering, open_paren, "an array slice is supported with exactly three arguments");
+        return -1;
+    }
+    int array = lower_expression(lowering, arguments[0]);
+    if (failed(lowering)) {
+        return -1;
+    }
+    int start = lower_expression(lowering, arguments[1]);
+    if (failed(lowering)) {
+        return -1;
+    }
+    int end = lower_expression(lowering, arguments[2]);
+    if (failed(lowering)) {
+        return -1;
+    }
+    int target = new_temporary(lowering.body, NativeType.Ref);
+    int[] call_arguments = new int[3];
+    call_arguments[0] = array;
+    call_arguments[1] = start;
+    call_arguments[2] = end;
+    push_instruction(lowering.body, Instruction.Call { target = target, function = lowering.arrays.slice, arguments = call_arguments, argument_count = 3 });
+    return target;
+}
+
+// lower_iter_items_call lowers the parser's for-in collection: arrays are their
+// own iterable, and a map yields its keys through the map runtime.
+fn lower_iter_items_call(Lowering lowering, Expr[] arguments, int argument_count, Position open_paren) -> int {
+    if (argument_count != 1) {
+        fail_at(lowering, open_paren, "for-in requires one collection");
+        return -1;
+    }
+    int value = lower_expression(lowering, arguments[0]);
+    if (failed(lowering)) {
+        return -1;
+    }
+    Type collection = expr_type(lowering, arguments[0]);
+    match (collection.kind) {
+        Array {
+            return value;
+        }
+        Map {
+            lowering.maps_needed = true;
+            int target = new_temporary(lowering.body, NativeType.Ref);
+            int[] call_arguments = new int[1];
+            call_arguments[0] = value;
+            push_instruction(lowering.body, Instruction.Call { target = target, function = lowering.maps.keys, arguments = call_arguments, argument_count = 1 });
+            return target;
+        }
+        Int { fail_at(lowering, open_paren, "for-in requires an array or a map"); return -1; }
+        Float { fail_at(lowering, open_paren, "for-in requires an array or a map"); return -1; }
+        Bool { fail_at(lowering, open_paren, "for-in requires an array or a map"); return -1; }
+        String { fail_at(lowering, open_paren, "for-in requires an array or a map"); return -1; }
+        Byte { fail_at(lowering, open_paren, "for-in requires an array or a map"); return -1; }
+        Struct { fail_at(lowering, open_paren, "for-in requires an array or a map"); return -1; }
+        Enum { fail_at(lowering, open_paren, "for-in requires an array or a map"); return -1; }
+        Union { fail_at(lowering, open_paren, "for-in requires an array or a map"); return -1; }
+        None { fail_at(lowering, open_paren, "for-in requires an array or a map"); return -1; }
+        Void { fail_at(lowering, open_paren, "for-in requires an array or a map"); return -1; }
+    }
+}
+
+
 fn lower_index_read(Lowering lowering, Expr whole, Expr collection, Expr index, Position at) -> int {
     Type container = expr_type(lowering, collection);
     match (container.kind) {
@@ -2026,7 +2138,7 @@ fn lower_index_assign(Lowering lowering, string op, Position at, Expr whole, Exp
 
 // lower_array_creation lowers `new T[n]`: the element size from the declared
 // type, the length expression, then the "$array_new" shell.
-fn lower_array_creation(Lowering lowering, TypeRef element_ref, Expr length, Position at) -> int {
+fn lower_array_creation(Lowering lowering, TypeRef element_ref, Expr length, Expr[] elements, int element_count, bool literal, Position at) -> int {
     OptionalResolvedType resolved = type_ref_type(lowering.module, type_ref_node_id(element_ref));
     Type element = none_type();
     match (resolved) {
@@ -2040,6 +2152,39 @@ fn lower_array_creation(Lowering lowering, TypeRef element_ref, Expr length, Pos
     if (failed(lowering)) {
         return -1;
     }
+
+    if (literal) {
+        int count = new_temporary(lowering.body, NativeType.Int);
+        push_instruction(lowering.body, Instruction.ConstInt { target = count, value = element_count });
+        int size_value = new_temporary(lowering.body, NativeType.Int);
+        push_instruction(lowering.body, Instruction.ConstInt { target = size_value, value = size });
+        int[] arguments = new int[2];
+        arguments[0] = count;
+        arguments[1] = size_value;
+        int array = new_temporary(lowering.body, NativeType.Ref);
+        push_instruction(lowering.body, Instruction.Call { target = array, function = lowering.arrays.new_array, arguments = arguments, argument_count = 2 });
+        int index = 0;
+        while (index < element_count) {
+            int value = lower_expression(lowering, elements[index]);
+            if (failed(lowering)) {
+                return -1;
+            }
+            int index_value = new_temporary(lowering.body, NativeType.Int);
+            push_instruction(lowering.body, Instruction.ConstInt { target = index_value, value = index });
+            int address = new_temporary(lowering.body, NativeType.Int);
+            int[] at_arguments = new int[2];
+            at_arguments[0] = array;
+            at_arguments[1] = index_value;
+            push_instruction(lowering.body, Instruction.Call { target = address, function = lowering.arrays.at, arguments = at_arguments, argument_count = 2 });
+            store_value_at(lowering, element, address, value, at);
+            if (failed(lowering)) {
+                return -1;
+            }
+            index++;
+        }
+        return array;
+    }
+
     int count = lower_expression(lowering, length);
     if (failed(lowering)) {
         return -1;
@@ -2084,7 +2229,7 @@ fn lower_assign(Lowering lowering, Token operator, Expr target, Expr value) -> i
         }
         StructLiteral(node_id, type_ref, open_brace, fields, field_count) { }
         VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) { }
-        NewArray(node_id, at, element, length) { }
+        NewArray(node_id, at, element, length, elements, element_count, literal) { }
         NewMap(node_id, at, map_type) { }
         Index(node_id, bracket, target_expr, index) {
             return lower_index_assign(lowering, op, at, target, target_expr, index, value);
@@ -2265,6 +2410,15 @@ fn lower_call(Lowering lowering, Expr callee, Expr[] arguments, int argument_cou
                             if (function.builtin == BuiltinKind.MapHas) {
                                 return lower_map_has_call(lowering, arguments, argument_count, open_paren);
                             }
+                            if (function.builtin == BuiltinKind.MapRemove) {
+                                return lower_map_remove_call(lowering, arguments, argument_count, open_paren);
+                            }
+                            if (function.builtin == BuiltinKind.ArraySlice) {
+                                return lower_array_slice_call(lowering, arguments, argument_count, open_paren);
+                            }
+                            if (function.builtin == BuiltinKind.IterItems) {
+                                return lower_iter_items_call(lowering, arguments, argument_count, open_paren);
+                            }
                             if (function.builtin == BuiltinKind.Exit) {
                                 return lower_exit_call(lowering, arguments, argument_count, open_paren);
                             }
@@ -2336,7 +2490,7 @@ fn lower_call(Lowering lowering, Expr callee, Expr[] arguments, int argument_cou
         Member(node_id, dot, receiver, member) { }
         StructLiteral(node_id, type_ref, open_brace, fields, field_count) { }
         VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) { }
-        NewArray(node_id, at, element, length) { }
+        NewArray(node_id, at, element, length, elements, element_count, literal) { }
         NewMap(node_id, at, map_type) { }
         Index(node_id, bracket, target_expr, index) { }
     }
@@ -2439,9 +2593,18 @@ fn lower_print_call(Lowering lowering, Expr[] arguments, int argument_count, Pos
         if (failed(lowering)) {
             return -1;
         }
-        int[] print_arguments = new int[1];
-        print_arguments[0] = value;
-        push_instruction(lowering.body, Instruction.CallVoid { function = helper, arguments = print_arguments, argument_count = 1 });
+        if (kind == "float64" && multiple) {
+            int one = new_temporary(lowering.body, NativeType.Int);
+            push_instruction(lowering.body, Instruction.ConstInt { target = one, value = 1 });
+            int[] float_arguments = new int[2];
+            float_arguments[0] = value;
+            float_arguments[1] = one;
+            push_instruction(lowering.body, Instruction.CallVoid { function = helper, arguments = float_arguments, argument_count = 2 });
+        } else {
+            int[] print_arguments = new int[1];
+            print_arguments[0] = value;
+            push_instruction(lowering.body, Instruction.CallVoid { function = helper, arguments = print_arguments, argument_count = 1 });
+        }
         index++;
     }
     if (multiple) {
@@ -2852,9 +3015,9 @@ fn lower_try_getenv_call(Lowering lowering, Expr[] arguments, int argument_count
 }
 
 // lower_eprint_call lowers eprint through the runtime's descriptor writers:
-// each string, int, byte, or bool goes to descriptor 2 with a space between
-// values and one newline at the end. Float eprint has no descriptor-based
-// formatter yet and fails explicitly.
+// each string, int, byte, bool, or float goes to descriptor 2 with a space
+// between values and one newline at the end. The float writer takes the
+// descriptor explicitly, so the same %g formatter serves both streams.
 fn lower_eprint_call(Lowering lowering, Expr[] arguments, int argument_count, Position open_paren) -> int {
     if (argument_count < 1) {
         fail_at(lowering, open_paren, "eprint needs at least one argument");
@@ -2907,8 +3070,10 @@ fn lower_eprint_call(Lowering lowering, Expr[] arguments, int argument_count, Po
             bool_args[1] = chosen;
             push_instruction(lowering.body, Instruction.CallVoid { function = lowering.arrays.write_blob_fd, arguments = bool_args, argument_count = 2 });
         } else if (kind == "float64") {
-            fail_at(lowering, open_paren, "eprint(float) is not supported yet");
-            return -1;
+            int[] float_args = new int[2];
+            float_args[0] = value;
+            float_args[1] = two;
+            push_instruction(lowering.body, Instruction.CallVoid { function = lowering.float_print_raw, arguments = float_args, argument_count = 2 });
         } else {
             fail_at(lowering, open_paren, "eprint is supported with string, int, float, bool, or byte arguments");
             return -1;
@@ -3663,7 +3828,7 @@ fn expression_print_needs(Lowering lowering, Expr expression) -> PrintNeeds {
                         Present(symbol) {
                             match (symbol.function) {
                                 Present(function) {
-                                    if (function.builtin == BuiltinKind.Print) {
+                                    if (function.builtin == BuiltinKind.Print || function.builtin == BuiltinKind.Eprint) {
                                         int printed = 0;
                                         while (printed < argument_count) {
                                             needs = merge_print_needs(needs, print_needs_of_kind(type_name_expr_kind(expr_type(lowering, arguments[printed]))));
@@ -3729,7 +3894,7 @@ fn expression_print_needs(Lowering lowering, Expr expression) -> PrintNeeds {
                 Member(callee_id, callee_dot, callee_receiver, callee_member) { }
                 StructLiteral(callee_id, callee_type, callee_brace, callee_fields, callee_field_count) { }
                 VariantLiteral(callee_id, callee_type, callee_variant, callee_brace, callee_fields, callee_field_count) { }
-                NewArray(callee_id, callee_at, callee_element, callee_length) { }
+                NewArray(callee_id, callee_at, callee_element, callee_length, callee_elements, callee_element_count, callee_literal) { }
                 NewMap(callee_id, callee_at, callee_type) { }
                 Index(callee_id, callee_bracket, callee_target, callee_index) { }
             }
@@ -3761,7 +3926,16 @@ fn expression_print_needs(Lowering lowering, Expr expression) -> PrintNeeds {
             }
             return needs;
         }
-        NewArray(node_id, at, element, length) {
+        NewArray(node_id, at, element, length, elements, element_count, literal) {
+            if (literal) {
+                PrintNeeds needs = PrintNeeds { string_kind = false, int_kind = false, bool_kind = false, float_kind = false };
+                int index = 0;
+                while (index < element_count) {
+                    needs = merge_print_needs(needs, expression_print_needs(lowering, elements[index]));
+                    index++;
+                }
+                return needs;
+            }
             return expression_print_needs(lowering, length);
         }
         NewMap(node_id, at, map_type) {
@@ -4044,7 +4218,7 @@ public fn lower_program(SemanticModel model) -> LowerResult {
         }
     }
     if (lowering.maps_needed) {
-        lowering.maps = add_maps(lowering.scene, lowering.allocator.alloc, lowering.strings.equal, lowering.strings.copy, lowering.arrays.zero_bytes, lowering.arrays.fail_blob, lowering.arrays.write_blob_fd);
+        lowering.maps = add_maps(lowering.scene, lowering.allocator.alloc, lowering.strings.equal, lowering.strings.copy, lowering.arrays.zero_bytes, lowering.arrays.new_array, lowering.arrays.fail_blob, lowering.arrays.write_blob_fd);
     }
     bool needs_print = needs.string_kind || needs.int_kind || needs.bool_kind || needs.float_kind;
     if (needs_print) {

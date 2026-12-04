@@ -163,11 +163,12 @@ type Result struct {
 
 // moduleInfo holds the declarations of one module during checking.
 type moduleInfo struct {
-	path      string
-	id        int
-	types     map[string]*Type
-	functions map[string]*Function
-	declared  map[string]parser.Position
+	path              string
+	id                int
+	trustedIntrinsics bool
+	types             map[string]*Type
+	functions         map[string]*Function
+	declared          map[string]parser.Position
 }
 
 // checker accumulates state during a single Check call. It holds no package
@@ -295,11 +296,12 @@ func CheckModulesWithOptions(modules []*parser.Module, options CheckOptions) (*R
 			return nil, &Error{Kind: InvalidType, Line: 1, Column: 1, Message: "module has no parsed program"}
 		}
 		c.modules = append(c.modules, &moduleInfo{
-			path:      module.Path,
-			id:        module.ID,
-			types:     map[string]*Type{},
-			functions: map[string]*Function{},
-			declared:  map[string]parser.Position{},
+			path:              module.Path,
+			id:                module.ID,
+			trustedIntrinsics: module.TrustedIntrinsics,
+			types:             map[string]*Type{},
+			functions:         map[string]*Function{},
+			declared:          map[string]parser.Position{},
 		})
 	}
 
@@ -361,6 +363,28 @@ func (c *checker) builtinFunctions() map[string]*Function {
 			ReturnType: IntType,
 			Builtin:    BuiltinLength,
 		},
+		// $array_length is a compiler-only alias used by the for-in lowering.
+		// The lexer cannot produce a '$', so user code can never call it or
+		// shadow it with a declaration named "length".
+		"$array_length": {
+			Name:       "$array_length",
+			ReturnType: IntType,
+			Builtin:    BuiltinLength,
+		},
+		// $array_slice is the parser's lowering of "array[start..end]". It is
+		// compiler-only because the lexer cannot produce a '$'.
+		"$array_slice": {
+			Name:       "$array_slice",
+			ReturnType: IntType,
+			Builtin:    BuiltinArraySlice,
+		},
+		// $iter_items is the parser's lowering of the for-in collection: an
+		// array is its own iterable, and a map yields an array of its keys.
+		"$iter_items": {
+			Name:       "$iter_items",
+			ReturnType: IntType,
+			Builtin:    BuiltinIterItems,
+		},
 		"read_file": {
 			Name:           "read_file",
 			ParameterTypes: []*Type{StringType},
@@ -376,6 +400,11 @@ func (c *checker) builtinFunctions() map[string]*Function {
 			Name:       "has",
 			ReturnType: BoolType,
 			Builtin:    BuiltinMapHas,
+		},
+		"remove": {
+			Name:       "remove",
+			ReturnType: BoolType,
+			Builtin:    BuiltinMapRemove,
 		},
 		"substring": {
 			Name:       "substring",

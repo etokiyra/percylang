@@ -249,7 +249,12 @@ func checkerCorpus(t *testing.T) []checkerCase {
 	add("recursive union", "union Expr {\n    Num { int value; }\n    Add { Expr left; Expr right; }\n}\nfn eval(Expr e) -> int {\n    match (e) {\n        Num(value) { return value; }\n        Add(left, right) { return eval(left) + eval(right); }\n    }\n}\n")
 	add("array operations", "fn main() {\n    int[] values = new int[3];\n    values[0] = 1;\n    values[0] += 2;\n    values[0]++;\n    int total = length(values);\n    int[][] grid = new int[][2];\n    grid[0] = new int[1];\n}\n")
 	add("array push", "fn main() {\n    int[] values = new int[0];\n    int first = push(values, 1);\n    int second = push(values, 2);\n    string[] names = new string[0];\n    push(names, \"x\");\n    bool[] flags = new bool[0];\n    push(flags, true);\n    byte[] bytes = new byte[0];\n    push(bytes, byte_from_int(65));\n    float[] reals = new float[0];\n    push(reals, 1.5);\n    print(first, second, length(values));\n}\n")
-	add("map operations", "fn main() {\n    map[string]int table = new map[string]int;\n    table[\"a\"] = 1;\n    table[\"a\"] += 2;\n    int v = table[\"a\"];\n    bool present = has(table, \"a\");\n    int n = length(table);\n}\n")
+	add("map operations", "fn main() {\n    map[string]int table = new map[string]int;\n    table[\"a\"] = 1;\n    table[\"a\"] += 2;\n    int v = table[\"a\"];\n    bool present = has(table, \"a\");\n    bool deleted = remove(table, \"a\");\n    int n = length(table);\n}\n")
+	add("for-in over an array", "fn main() {\n    int[] values = new int[3];\n    int total = 0;\n    for (int value in values) {\n        if (value == 2) { continue; }\n        total += value;\n        if (total > 10) { break; }\n    }\n    string[] words = new string[0];\n    for (string word in words) {\n        print(word);\n    }\n}\n")
+	add("for-in over nested arrays", "fn main() {\n    int[][] grid = new int[][2];\n    int total = 0;\n    for (int[] row in grid) {\n        for (int cell in row) {\n            total += cell;\n        }\n    }\n}\n")
+	add("array literals", "struct P { int x; }\nfn main() {\n    int[] ints = new int[] { 1, 2, 3 };\n    string[] names = new string[] { \"a\", \"b\" };\n    bool[] flags = new bool[] { true, false };\n    int[][] grid = new int[][] { new int[] { 1 }, new int[] { 2, 3 } };\n    P[] points = new P[] { P { x = 1 }, P { x = 2 } };\n    int[] empty = new int[] { };\n}\n")
+	add("array slices", "fn main() {\n    int[] values = new int[] { 1, 2, 3, 4 };\n    int[] middle = values[1..3];\n    int[] empty = values[2..2];\n    int[] whole = values[0..4];\n}\n")
+	add("map iteration", "fn main() {\n    map[string]int table = new map[string]int;\n    table[\"a\"] = 1;\n    table[\"b\"] = 2;\n    int total = 0;\n    for (string key in table) {\n        if (has(table, key)) {\n            total += table[key];\n        }\n    }\n}\n")
 	add("string operations", "fn main() {\n    string s = \"hello\";\n    int n = length(s);\n    int b = s[0];\n    string t = substring(s, 1, 2);\n    bool same = s == \"hello\";\n}\n")
 	add("builtins", "fn main() {\n    print(1, 2.5, true, \"x\");\n    eprint(1, 2.5, true, \"x\");\n    print(length(new int[1]));\n    print(read_file(\"x\") == \"\");\n    print(length(argv()), argv()[0]);\n}\n")
 	add("exit built-in", "fn stop(int code) {\n    exit(code);\n    exit(1 + 2);\n}\nfn main() {\n}\n")
@@ -747,6 +752,22 @@ fn main() {
 		"fn f() { has(new int[1], \"a\"); }\n",
 		"fn f() { has(new map[string]int); }\n",
 		"fn f() { has(new map[string]int, 1); }\n",
+		"fn f() { remove(new int[1], \"a\"); }\n",
+		"fn f() { remove(new map[string]int); }\n",
+		"fn f() { remove(new map[string]int, 1); }\n",
+		"fn f() { for (int value in 1) {} }\n",
+		"fn f() { for (string value in new int[1]) {} }\n",
+		"fn f() { int[] values = new int[1]; for (int value in values) { int value = 2; } }\n",
+		"fn f() { int[] values = new int[] { 1, \"x\" }; }\n",
+		"fn f() { bool[] values = new bool[] { true, 1 }; }\n",
+		"fn f() { int[] values = new int[] { 1, }; }\n",
+		"fn f() { int[] values = new int { 1 }; }\n",
+		"fn f() { void[] values = new void[] { }; }\n",
+		"fn f() { int x = 1; int[] values = x[0..1]; }\n",
+		"fn f() { int[] values = new int[1]; int[] part = values[\"a\"..1]; }\n",
+		"fn f() { int[] values = new int[1]; values[0..1] = values; }\n",
+		"fn f() { map[string]int table = new map[string]int; for (int key in table) {} }\n",
+		"fn f() { map[string]int table = new map[string]int; for (string key in 1) {} }\n",
 		"fn f() { substring(\"a\"); }\n",
 		"fn f() { substring(1, 0, 1); }\n",
 		"fn f() { substring(\"a\", \"b\", 1); }\n",

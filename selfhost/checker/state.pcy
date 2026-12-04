@@ -59,7 +59,23 @@ public struct CheckError {
 
     int line;
     int column;
+
+    // span_length is the number of bytes the diagnostic should underline at
+    // line/column; 1 is a single caret.
+    int span_length;
+
     string message;
+
+    // suggestion, when non-empty, is replacement text for the highlighted
+    // span (for example a nearby name for an undefined identifier).
+    string suggestion;
+
+    // related_* describe a second source span, such as the earlier
+    // declaration of a duplicate name. related_line 0 means absent.
+    int related_line;
+    int related_column;
+    int related_length;
+    string related_note;
 }
 
 // OptionalError is a diagnostic that may be absent, used by helpers that report
@@ -178,7 +194,19 @@ public fn function_error(FunctionResult result) -> CheckError {
 // no_error builds the error used by the accessors above. It is never reported:
 // an accessor is only called after its result tested as successful.
 public fn no_error() -> CheckError {
-    return CheckError { kind = ErrorKind.InvalidType, file = "", line = 0, column = 0, message = "" };
+    return CheckError {
+        kind = ErrorKind.InvalidType,
+        file = "",
+        line = 0,
+        column = 0,
+        span_length = 1,
+        message = "",
+        suggestion = "",
+        related_line = 0,
+        related_column = 0,
+        related_length = 0,
+        related_note = ""
+    };
 }
 
 // absent_function is the sentinel of the accessor above, which no caller can
@@ -289,6 +317,9 @@ public enum BuiltinKind {
     AddressOf,
     Syscall,
     MapHas,
+    MapRemove,
+    ArraySlice,
+    IterItems,
     Substring,
     IntFromByte,
     ByteFromInt,
@@ -381,6 +412,7 @@ public struct Module {
     // size its annotation tables exactly. They come from the parser's result.
     int expression_count;
     int type_ref_count;
+    bool trusted_intrinsics;
 }
 
 // ModuleInfo holds the declarations of one module during checking.
@@ -491,16 +523,212 @@ public fn record_type_ref(Checker checker, int node_id, Type type) {
     module.type_refs[node_id] = OptionalResolvedType.Present { type = type };
 }
 
+// --- Name suggestions --------------------------------------------------------
+
+// name_distance is the Levenshtein distance between two byte strings.
+fn name_distance(string left, string right) -> int {
+    int rows = length(left);
+    int columns = length(right);
+    int[] previous = new int[columns + 1];
+    int[] current = new int[columns + 1];
+    int index = 0;
+    while (index <= columns) {
+        previous[index] = index;
+        index++;
+    }
+    int row = 1;
+    while (row <= rows) {
+        current[0] = row;
+        int column = 1;
+        while (column <= columns) {
+            int cost = 0;
+            if (left[row - 1] != right[column - 1]) {
+                cost = 1;
+            }
+            int deletion = previous[column] + 1;
+            int insertion = current[column - 1] + 1;
+            int substitution = previous[column - 1] + cost;
+            int best = deletion;
+            if (insertion < best) {
+                best = insertion;
+            }
+            if (substitution < best) {
+                best = substitution;
+            }
+            current[column] = best;
+            column++;
+        }
+        int[] swap = previous;
+        previous = current;
+        current = swap;
+        row++;
+    }
+    return previous[columns];
+}
+
+fn name_before(string left, string right) -> bool {
+    int limit = length(left);
+    if (length(right) < limit) {
+        limit = length(right);
+    }
+    int index = 0;
+    while (index < limit) {
+        if (left[index] < right[index]) {
+            return true;
+        }
+        if (left[index] > right[index]) {
+            return false;
+        }
+        index++;
+    }
+    return length(left) < length(right);
+}
+
+fn consider_name(string candidate, string name, string best) -> string {
+    int limit = 2;
+    if (length(name) < 4) {
+        limit = 1;
+    }
+    int distance = name_distance(candidate, name);
+    if (distance == 0 || distance > limit) {
+        return best;
+    }
+    if (best == "") {
+        return candidate;
+    }
+    int best_distance = name_distance(best, name);
+    if (distance < best_distance) {
+        return candidate;
+    }
+    if (distance == best_distance && name_before(candidate, best)) {
+        return candidate;
+    }
+    return best;
+}
+
+fn scope_candidates(Scope scope, string name, string best) -> string {
+    string result = best;
+    for (string candidate in scope.symbols) {
+        result = consider_name(candidate, name, result);
+    }
+    match (scope.parent) {
+        Present(parent) {
+            result = scope_candidates(parent, name, result);
+        }
+        Absent {
+        }
+    }
+    return result;
+}
+
+fn type_candidates(map[string]Type entries, string name, string best) -> string {
+    string result = best;
+    for (string candidate in entries) {
+        result = consider_name(candidate, name, result);
+    }
+    return result;
+}
+
+fn function_candidates(map[string]Function entries, string name, string best) -> string {
+    string result = best;
+    for (string candidate in entries) {
+        result = consider_name(candidate, name, result);
+    }
+    return result;
+}
+
+fn position_candidates(map[string]Position entries, string name, string best) -> string {
+    string result = best;
+    for (string candidate in entries) {
+        result = consider_name(candidate, name, result);
+    }
+    return result;
+}
+
+// function_name_candidate is name_candidate restricted to callable names.
+public fn function_name_candidate(Checker checker, string name) -> string {
+    if (length(name) < 2) {
+        return "";
+    }
+    int module = checker.current;
+    if (module < 0) {
+        module = 0;
+    }
+    string best = function_candidates(checker.infos[module].functions, name, "");
+    best = function_candidates(checker.public_functions, name, best);
+    best = function_candidates(checker.builtins, name, best);
+    return best;
+}
+
+// name_candidate returns the closest visible name within a small edit
+// distance, or "" when none is close enough. Ties break bytewise so the answer
+// never depends on map iteration order.
+public fn name_candidate(Checker checker, Scope scope, string name) -> string {
+    if (length(name) < 2) {
+        return "";
+    }
+    string best = scope_candidates(scope, name, "");
+    int module = checker.current;
+    if (module < 0) {
+        module = 0;
+    }
+    best = position_candidates(checker.infos[module].declared, name, best);
+    best = type_candidates(checker.infos[module].types, name, best);
+    best = function_candidates(checker.infos[module].functions, name, best);
+    best = type_candidates(checker.public_types, name, best);
+    best = function_candidates(checker.public_functions, name, best);
+    best = function_candidates(checker.builtins, name, best);
+    return best;
+}
+
 // --- Diagnostics -------------------------------------------------------------
 
 // error_at builds a semantic error positioned at a source position and located
 // in the module currently being checked.
 public fn error_at(Checker checker, ErrorKind kind, Position at, string message) -> CheckError {
+    return error_at_full(checker, kind, at, 1, message, "", 0, 0, 0, "");
+}
+
+// error_at_span positions an error with an underlined byte length.
+public fn error_at_span(Checker checker, ErrorKind kind, Position at, int span_length,
+    string message) -> CheckError {
+    return error_at_full(checker, kind, at, span_length, message, "", 0, 0, 0, "");
+}
+
+// error_at_suggestion carries replacement text for the underlined span.
+public fn error_at_suggestion(Checker checker, ErrorKind kind, Position at,
+    int span_length, string message, string suggestion) -> CheckError {
+    return error_at_full(checker, kind, at, span_length, message, suggestion, 0, 0, 0, "");
+}
+
+// error_at_related carries a second span with its own note.
+public fn error_at_related(Checker checker, ErrorKind kind, Position at,
+    int span_length, string message, int related_line, int related_column,
+    int related_length, string related_note) -> CheckError {
+    return error_at_full(checker, kind, at, span_length, message, "",
+        related_line, related_column, related_length, related_note);
+}
+
+fn error_at_full(Checker checker, ErrorKind kind, Position at, int span_length,
+    string message, string suggestion, int related_line, int related_column,
+    int related_length, string related_note) -> CheckError {
     string file = "";
     if (checker.current >= 0) {
         file = checker.modules[checker.current].path;
     }
-    return CheckError { kind = kind, file = file, line = at.line, column = at.column, message = message };
+    return CheckError {
+        kind = kind,
+        file = file,
+        line = at.line,
+        column = at.column,
+        span_length = span_length,
+        message = message,
+        suggestion = suggestion,
+        related_line = related_line,
+        related_column = related_column,
+        related_length = related_length,
+        related_note = related_note
+    };
 }
 
 // require_same_type reports an error unless actual and expected are the same
@@ -573,6 +801,45 @@ public fn builtin_functions() -> map[string]Function {
         allowed_types = new Type[1],
         allowed_count = 0
     };
+    // $array_length is a compiler-only alias used by the for-in lowering. The
+    // lexer cannot produce a '$', so user code can never call it or shadow it
+    // with a declaration named "length".
+    builtins["$array_length"] = Function {
+        name = "$array_length",
+        parameter_names = new string[1],
+        parameter_count = 0,
+        parameter_types = new Type[1],
+        return_type = primitive_type(TypeKind.Int, "int"),
+        module = 0,
+        builtin = BuiltinKind.Length,
+        variadic = false,
+        allowed_types = new Type[1],
+        allowed_count = 0
+    };
+    builtins["$array_slice"] = Function {
+        name = "$array_slice",
+        parameter_names = new string[1],
+        parameter_count = 0,
+        parameter_types = new Type[1],
+        return_type = primitive_type(TypeKind.Int, "int"),
+        module = 0,
+        builtin = BuiltinKind.ArraySlice,
+        variadic = false,
+        allowed_types = new Type[1],
+        allowed_count = 0
+    };
+    builtins["$iter_items"] = Function {
+        name = "$iter_items",
+        parameter_names = new string[1],
+        parameter_count = 0,
+        parameter_types = new Type[1],
+        return_type = primitive_type(TypeKind.Int, "int"),
+        module = 0,
+        builtin = BuiltinKind.IterItems,
+        variadic = false,
+        allowed_types = new Type[1],
+        allowed_count = 0
+    };
     builtins["read_file"] = Function {
         name = "read_file",
         parameter_names = new string[1],
@@ -605,6 +872,18 @@ public fn builtin_functions() -> map[string]Function {
         return_type = primitive_type(TypeKind.Bool, "bool"),
         module = 0,
         builtin = BuiltinKind.MapHas,
+        variadic = false,
+        allowed_types = new Type[1],
+        allowed_count = 0
+    };
+    builtins["remove"] = Function {
+        name = "remove",
+        parameter_names = new string[1],
+        parameter_count = 0,
+        parameter_types = new Type[1],
+        return_type = primitive_type(TypeKind.Bool, "bool"),
+        module = 0,
+        builtin = BuiltinKind.MapRemove,
         variadic = false,
         allowed_types = new Type[1],
         allowed_count = 0
@@ -761,25 +1040,26 @@ fn path_ends_with(string value, string suffix) -> bool {
     return substring(value, length(value) - length(suffix), length(value)) == suffix;
 }
 
-// is_runtime_module_path reports whether a module may use intrinsics: the
-// synthetic <runtime> module and the compiler's reserved runtime/pcy helpers.
-public fn is_runtime_module_path(string path) -> bool {
-    if (path == runtime_module_path()) {
+// is_runtime_module reports whether a module may use intrinsics: the synthetic
+// <runtime> module, the compiler's reserved runtime/pcy helpers, and the trusted
+// standard networking module.
+public fn is_runtime_module(Module module) -> bool {
+    if (module.path == runtime_module_path()) {
         return true;
     }
-    if (path_ends_with(path, "/runtime/pcy/memory.pcy")) {
+    if (path_ends_with(module.path, "/runtime/pcy/memory.pcy")) {
         return true;
     }
-    if (path_ends_with(path, "/runtime/pcy/io.pcy")) {
+    if (path_ends_with(module.path, "/runtime/pcy/io.pcy")) {
         return true;
     }
-    return false;
+    return module.trusted_intrinsics && path_ends_with(module.path, "/std/net.pcy");
 }
 
 // lookup_runtime_intrinsic resolves an intrinsic only in a reserved runtime
 // module.
 public fn lookup_runtime_intrinsic(Checker checker, string name) -> OptionalFunction {
-    if (checker.current < 0 || !is_runtime_module_path(checker.modules[checker.current].path)) {
+    if (checker.current < 0 || !is_runtime_module(checker.modules[checker.current])) {
         return OptionalFunction.Absent;
     }
     map[string]Function intrinsics = runtime_intrinsics();

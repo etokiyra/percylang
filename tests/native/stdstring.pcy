@@ -1,0 +1,26 @@
+import "std/string.pcy";
+
+fn main() {
+    print(starts_with("hello", "he"), starts_with("hello", ""), starts_with("he", "hello"));
+    print(ends_with("hello", "lo"), ends_with("hello", ""), ends_with("lo", "hello"));
+    print(index_of("banana", "na"), index_of("banana", "zz"), index_of("abc", ""));
+    print(contains("banana", "nan"), contains("banana", "xyz"));
+
+    string[] parts = split("a,b,,c", ",");
+    print(length(parts), parts[0], parts[1], parts[2], parts[3]);
+    print(join(parts, "-"));
+
+    string[] bytes = split("abc", "");
+    print(length(bytes), bytes[0], bytes[1], bytes[2]);
+    print("[" + join(split("", ","), "|") + "]", length(split("", ",")));
+
+    print(replace("a-b-a", "a", "X"), replace("abc", "", "X"));
+    print("[" + trim(" \t\n hi ") + "]");
+    print(to_upper("aZ09é"), to_lower("Az09É"));
+    print(repeat("ab", 3), "[" + repeat("ab", 0) + "]");
+
+    print(int_to_string(0), int_to_string(12345), int_to_string(-9876));
+    print(int_to_string(9223372036854775807), int_to_string(-9223372036854775807 - 1));
+    print(string_to_int("0"), string_to_int("+42"), string_to_int("-42"));
+    print(string_to_int("9223372036854775807"), string_to_int("-9223372036854775807") - 1);
+}

@@ -1,0 +1,26 @@
+struct Point {
+    int x;
+    int y;
+}
+
+fn main() {
+    int[] numbers = new int[] { 1, 2, 3, 4 };
+    print(length(numbers), numbers[0], numbers[3]);
+    string[] names = new string[] { "a", "bb", "" };
+    print(length(names), names[1]);
+    bool[] flags = new bool[] { true, false };
+    print(length(flags), flags[0], flags[1]);
+    byte[] bytes = new byte[] { byte_from_int(65), byte_from_int(66) };
+    print(bytes_to_string(bytes));
+    int[][] grid = new int[][] { new int[] { 1, 2 }, new int[] { 3 } };
+    print(length(grid), length(grid[0]), grid[1][0]);
+    Point[] points = new Point[] { Point { x = 1, y = 2 }, Point { x = 3, y = 4 } };
+    print(length(points), points[0].x, points[1].y);
+    int[] empty = new int[] { };
+    print(length(empty));
+    int n = 0;
+    for (int value in numbers) {
+        n += value;
+    }
+    print(n);
+}

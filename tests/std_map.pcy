@@ -1,0 +1,93 @@
+import "std/map.pcy";
+
+fn show_int(map[string]int values) {
+    string[] keys = sorted_keys_int(values);
+    int index = 0;
+    while (index < length(keys)) {
+        print("[" + keys[index] + "]", values[keys[index]]);
+        index++;
+    }
+    print("--");
+}
+
+fn show_string(map[string]string values) {
+    string[] keys = sorted_keys_string(values);
+    int index = 0;
+    while (index < length(keys)) {
+        print("[" + keys[index] + "]", values[keys[index]]);
+        index++;
+    }
+    print("--");
+}
+
+fn main() {
+    map[string]int ages = new map[string]int;
+    print(get_or_int(ages, "a", -1));
+    ages["b"] = 2;
+    ages["a"] = 1;
+    ages["c"] = 3;
+    print(get_or_int(ages, "a", -1));
+    print(get_or_int(ages, "z", -1));
+    ages["zero"] = 0;
+    print(get_or_int(ages, "zero", -1));
+    print(length(keys_int(ages)));
+    print(length(values_int(ages)));
+    int[] values = values_int(ages);
+    int total = 0;
+    int index = 0;
+    while (index < length(values)) {
+        total += values[index];
+        index++;
+    }
+    print(total);
+    show_int(ages);
+
+    map[string]int empty = new map[string]int;
+    print(length(keys_int(empty)));
+    print(length(values_int(empty)));
+    print(length(sorted_keys_int(empty)));
+    show_int(empty);
+
+    map[string]int left = new map[string]int;
+    left["a"] = 1;
+    left["b"] = 2;
+    map[string]int right = new map[string]int;
+    right["b"] = 20;
+    right["c"] = 30;
+    map[string]int joined = merge_int(left, right);
+    show_int(joined);
+    print(left["b"]);
+    joined["a"] = 100;
+    print(left["a"]);
+    show_int(merge_int(empty, left));
+    show_int(merge_int(left, empty));
+
+    map[string]int copied = copy_int(left);
+    copied["a"] = 9;
+    print(left["a"], copied["a"]);
+
+    map[string]string names = new map[string]string;
+    print(get_or_string(names, "x", "none"));
+    names["z"] = "last";
+    names["a"] = "first";
+    names["m"] = "middle";
+    names[""] = "blank";
+    print(get_or_string(names, "a", "none"));
+    print(get_or_string(names, "x", "none"));
+    print(get_or_string(names, "", "none"));
+    print(length(keys_string(names)));
+    print(length(values_string(names)));
+    show_string(names);
+
+    map[string]string first = new map[string]string;
+    first["k"] = "left";
+    first["x"] = "x";
+    map[string]string second = new map[string]string;
+    second["k"] = "right";
+    second["y"] = "y";
+    show_string(merge_string(first, second));
+    print(first["k"]);
+    map[string]string duplicate = copy_string(first);
+    duplicate["k"] = "copy";
+    print(first["k"], duplicate["k"]);
+}

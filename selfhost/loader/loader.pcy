@@ -48,13 +48,20 @@ fn load_error(string path, int line, int column, string message) -> LoadError {
 }
 
 // LoaderState is the state of one load: the resolution root, the ordered modules,
-// and the modules already loaded by canonical path.
+// the standard-library root once it is needed, and the modules already loaded by
+// canonical path.
 struct LoaderState {
     string root_directory;
     Module[] modules;
     int module_count;
     int module_capacity;
     map[string]Module loaded;
+    string standard_root;
+    bool standard_resolved;
+    string standard_error;
+    string vendor_root;
+    bool vendor_resolved;
+    string vendor_error;
 }
 
 // ParsedSource is a parsed module and the node counts the checker needs, or the
@@ -84,6 +91,375 @@ public union RootPathResult {
     Failed { string message; }
 }
 
+// trimmed removes leading and trailing ASCII whitespace, matching the reference
+// loader's use of strings.TrimSpace for PERCY_STD_ROOT.
+fn trimmed(string text) -> string {
+    int start = 0;
+    int end = length(text);
+    while (start < end && (text[start] == 32 || (text[start] >= 9 && text[start] <= 13))) {
+        start++;
+    }
+    while (end > start && (text[end - 1] == 32 || (text[end - 1] >= 9 && text[end - 1] <= 13))) {
+        end--;
+    }
+    return substring(text, start, end);
+}
+
+// has_standard_prefix reports whether an import path names the standard library.
+fn has_standard_prefix(string import_path) -> bool {
+    if (length(import_path) < 4) {
+        return false;
+    }
+    return substring(import_path, 0, 4) == "std/";
+}
+
+// has_package_prefix reports whether an import path names a vendored package.
+fn has_package_prefix(string import_path) -> bool {
+    if (length(import_path) < 4) {
+        return false;
+    }
+    return substring(import_path, 0, 4) == "pkg/";
+}
+
+// valid_package_name applies the manifest package-name rule to a package import.
+fn valid_package_name(string name) -> bool {
+    int size = length(name);
+    if (size == 0 || size > 64) {
+        return false;
+    }
+    int first = name[0];
+    if (first < 97 || first > 122) {
+        return false;
+    }
+    int index = 1;
+    while (index < size) {
+        int character = name[index];
+        bool lower = character >= 97 && character <= 122;
+        bool digit = character >= 48 && character <= 57;
+        if (!lower && !digit && character != 95 && character != 45) {
+            return false;
+        }
+        index++;
+    }
+    int last = name[size - 1];
+    return last != 45 && last != 95;
+}
+
+// standard_directory returns the canonical form of candidate when it is a
+// directory, or the empty string when it is missing or not a directory.
+fn standard_directory(string candidate) -> string {
+    match (try_file_info(candidate)) {
+        Ok(is_file, is_directory, is_symlink, executable, size) {
+            if (is_directory) {
+                return canonical_path(candidate);
+            }
+        }
+        Missing {
+        }
+        Failed(message) {
+        }
+    }
+    return "";
+}
+
+// executable_directory returns the directory of the running compiler, resolved
+// the way the reference resolves the executable path. An empty argv yields "".
+fn executable_directory() -> string {
+    string[] arguments = argv();
+    if (length(arguments) == 0) {
+        return "";
+    }
+    string program = arguments[0];
+    if (program == "") {
+        return "";
+    }
+    match (resolve_root(program)) {
+        Ok(path) {
+            return parent_directory(path);
+        }
+        Failed(message) {
+            return "";
+        }
+    }
+}
+
+// find_standard_root discovers the standard-library root once per load. The order
+// is deterministic and shared with the reference loader: PERCY_STD_ROOT, the
+// nearest "std" directory at or above the root source, the compiler executable's
+// directory, and the per-user install directories under $HOME.
+fn find_standard_root(LoaderState state) -> RootPathResult {
+    if (state.standard_resolved) {
+        if (state.standard_error != "") {
+            return RootPathResult.Failed { message = state.standard_error };
+        }
+        return RootPathResult.Ok { path = state.standard_root };
+    }
+    state.standard_resolved = true;
+
+    string configured = "";
+    match (try_getenv("PERCY_STD_ROOT")) {
+        Set(value) {
+            configured = trimmed(value);
+        }
+        Unset {
+        }
+    }
+    if (configured != "") {
+        string root = "";
+        match (resolve_root(configured)) {
+            Failed(message) {
+                state.standard_error = message;
+                return RootPathResult.Failed { message = message };
+            }
+            Ok(path) {
+                root = path;
+            }
+        }
+        string found = standard_directory(root);
+        if (found == "") {
+            state.standard_error = "standard library root " + root + " is not a directory";
+            return RootPathResult.Failed { message = state.standard_error };
+        }
+        state.standard_root = found;
+        return RootPathResult.Ok { path = found };
+    }
+
+    string directory = state.root_directory;
+    while (true) {
+        string candidate = standard_directory(join_path(directory, "std"));
+        if (candidate != "") {
+            state.standard_root = candidate;
+            return RootPathResult.Ok { path = candidate };
+        }
+        string parent = parent_directory(directory);
+        if (parent == directory) {
+            break;
+        }
+        directory = parent;
+    }
+
+    string executable = executable_directory();
+    if (executable != "") {
+        string beside = standard_directory(join_path(executable, "std"));
+        if (beside != "") {
+            state.standard_root = beside;
+            return RootPathResult.Ok { path = beside };
+        }
+        string lib = standard_directory(join_path(executable, "../lib/percy/std"));
+        if (lib != "") {
+            state.standard_root = lib;
+            return RootPathResult.Ok { path = lib };
+        }
+        string share = standard_directory(join_path(executable, "../share/percy/std"));
+        if (share != "") {
+            state.standard_root = share;
+            return RootPathResult.Ok { path = share };
+        }
+    }
+
+    string home = "";
+    match (try_getenv("HOME")) {
+        Set(value) {
+            home = value;
+        }
+        Unset {
+        }
+    }
+    if (home != "") {
+        string lib = standard_directory(join_path(home, ".local/lib/percy/std"));
+        if (lib != "") {
+            state.standard_root = lib;
+            return RootPathResult.Ok { path = lib };
+        }
+        string share = standard_directory(join_path(home, ".local/share/percy/std"));
+        if (share != "") {
+            state.standard_root = share;
+            return RootPathResult.Ok { path = share };
+        }
+    }
+
+    state.standard_error =
+        "standard library root not found; set PERCY_STD_ROOT or install std beside the compiler";
+    return RootPathResult.Failed { message = state.standard_error };
+}
+
+// ImportResolution is one canonical import target, its containing root, and the
+// name of that root for diagnostics.
+union ImportResolution {
+    Ok { string path; string allowed_root; string root_kind; }
+    Failed { string message; }
+}
+
+// resolve_import canonicalizes one import path. A "std/" import resolves against
+// the standard-library root, a "pkg/" import against the project vendor tree,
+// and every other import relative to the importing file while staying inside
+// the current root.
+fn resolve_import(LoaderState state, string directory, string import_path, string allowed_root, string root_kind) -> ImportResolution {
+    if (has_standard_prefix(import_path)) {
+        match (find_standard_root(state)) {
+            Failed(message) {
+                return ImportResolution.Failed {
+                    message = "cannot resolve standard library import \"" +
+                        import_path + "\": " + message
+                };
+            }
+            Ok(root) {
+                string suffix = substring(import_path, 4, length(import_path));
+                string resolved = canonical_path(join_path(root, suffix));
+                return ImportResolution.Ok {
+                    path = resolved,
+                    allowed_root = root,
+                    root_kind = "standard library root"
+                };
+            }
+        }
+    }
+    if (has_package_prefix(import_path)) {
+        match (resolve_package_import(state, import_path)) {
+            Failed(message) {
+                return ImportResolution.Failed { message = message };
+            }
+            Ok(path, package_root) {
+                return ImportResolution.Ok {
+                    path = path,
+                    allowed_root = package_root,
+                    root_kind = "package root"
+                };
+            }
+        }
+    }
+
+    string resolved = canonical_path(join_path(directory, import_path));
+    return ImportResolution.Ok {
+        path = resolved,
+        allowed_root = allowed_root,
+        root_kind = root_kind
+    };
+}
+
+// resolve_package_import maps "pkg/<name>" to <vendor>/<name>/src/lib.pcy and
+// "pkg/<name>/<relative>" to <vendor>/<name>/src/<relative>.
+fn resolve_package_import(LoaderState state, string import_path) -> PackageImportResult {
+    string vendor = "";
+    match (find_vendor_root(state)) {
+        Failed(message) {
+            return PackageImportResult.Failed {
+                message = "cannot resolve package import \"" + import_path + "\": " + message
+            };
+        }
+        Ok(path) {
+            vendor = path;
+        }
+    }
+    string suffix = substring(import_path, 4, length(import_path));
+    if (suffix == "") {
+        return PackageImportResult.Failed {
+            message = "cannot resolve package import \"" + import_path + "\": missing package name"
+        };
+    }
+    int slash = -1;
+    int index = 0;
+    while (index < length(suffix)) {
+        if (suffix[index] == 47) {
+            if (slash < 0) {
+                slash = index;
+            }
+        }
+        index++;
+    }
+    string name = suffix;
+    string relative = "";
+    if (slash >= 0) {
+        name = substring(suffix, 0, slash);
+        relative = substring(suffix, slash + 1, length(suffix));
+    }
+    if (name == "") {
+        return PackageImportResult.Failed {
+            message = "cannot resolve package import \"" + import_path + "\": missing package name"
+        };
+    }
+    if (!valid_package_name(name)) {
+        return PackageImportResult.Failed {
+            message = "cannot resolve package import \"" + import_path + "\": invalid package name \"" + name + "\""
+        };
+    }
+    string package_root = canonical_path(join_path(vendor, name));
+    string target = join_path(join_path(package_root, "src"), "lib.pcy");
+    if (relative != "") {
+        target = join_path(join_path(package_root, "src"), relative);
+    }
+    string resolved = canonical_path(target);
+    if (!within_directory(package_root, resolved)) {
+        return PackageImportResult.Failed {
+            message = "package import \"" + import_path + "\" resolves outside package " + package_root
+        };
+    }
+    return PackageImportResult.Ok { path = resolved, package_root = package_root };
+}
+
+// PackageImportResult is the resolved file in a vendored package and the
+// package directory that contains it.
+union PackageImportResult {
+    Ok { string path; string package_root; }
+    Failed { string message; }
+}
+
+// find_vendor_root discovers the project vendor directory once per load by
+// searching upward from the root source directory for purr.toml.
+fn find_vendor_root(LoaderState state) -> RootPathResult {
+    if (state.vendor_resolved) {
+        if (state.vendor_error != "") {
+            return RootPathResult.Failed { message = state.vendor_error };
+        }
+        return RootPathResult.Ok { path = state.vendor_root };
+    }
+    state.vendor_resolved = true;
+
+    string directory = state.root_directory;
+    while (true) {
+        string manifest = join_path(directory, "purr.toml");
+        match (try_file_info(manifest)) {
+            Ok(is_file, is_directory, is_symlink, executable, size) {
+                if (is_file) {
+                    string vendor = canonical_path(join_path(directory, "vendor"));
+                    match (try_file_info(vendor)) {
+                        Ok(vendor_file, vendor_directory, vendor_symlink, vendor_executable, vendor_size) {
+                            if (vendor_directory) {
+                                state.vendor_root = vendor;
+                                return RootPathResult.Ok { path = vendor };
+                            }
+                        }
+                        Missing {
+                        }
+                        Failed(message) {
+                            state.vendor_error = "package vendor root " + vendor + " is not a directory";
+                            return RootPathResult.Failed { message = state.vendor_error };
+                        }
+                    }
+                    state.vendor_error = "package vendor root " + vendor + " is not a directory";
+                    return RootPathResult.Failed { message = state.vendor_error };
+                }
+            }
+            Missing {
+            }
+            Failed(message) {
+            }
+        }
+        string parent = parent_directory(directory);
+        if (parent == directory) {
+            break;
+        }
+        directory = parent;
+    }
+    state.vendor_error = "no purr.toml found above " + state.root_directory;
+    return RootPathResult.Failed { message = state.vendor_error };
+}
+
+// outside_root_message names the root a rejected import escaped.
+fn outside_root_message(string root, string root_kind) -> string {
+    return "import resolves outside the " + root_kind + " " + root;
+}
+
 // resolve_root reproduces the reference's canonicalPath for the root: a relative
 // path is resolved against the kernel's current directory — the Go runtime's
 // os.Getwd also ignores $PWD — and then Clean applies. An absolute path is
@@ -111,7 +487,13 @@ fn new_loader_state(string root_directory) -> LoaderState {
         modules = new Module[8],
         module_count = 0,
         module_capacity = 8,
-        loaded = new map[string]Module
+        loaded = new map[string]Module,
+        standard_root = "",
+        standard_resolved = false,
+        standard_error = "",
+        vendor_root = "",
+        vendor_resolved = false,
+        vendor_error = ""
     };
 }
 
@@ -161,16 +543,17 @@ fn lex_and_parse(string path, string source) -> ParsedSource {
 }
 
 // load_module loads the module at the canonical absolute path path, assigns it id
-// when it is first seen, and then loads its imports in declaration order. It is a
-// no-op if the path was already loaded, which is what terminates cycles and
-// deduplicates duplicate and diamond imports.
-fn load_module(LoaderState state, string path, int id) -> LoadStep {
+// when it is first seen, and then loads its imports in declaration order.
+// allowed_root is the directory the path must stay inside, and root_kind names
+// that root in the containment diagnostic. It is a no-op if the path was already
+// loaded, which is what terminates cycles and deduplicates duplicate and diamond imports.
+fn load_module(LoaderState state, string path, int id, string allowed_root, string root_kind) -> LoadStep {
     if (has(state.loaded, path)) {
         return LoadStep.Ok { module = state.loaded[path] };
     }
-    if (!within_directory(state.root_directory, path)) {
+    if (!within_directory(allowed_root, path)) {
         return LoadStep.Failed {
-            error = load_error(path, 0, 0, "import resolves outside the root directory " + state.root_directory)
+            error = load_error(path, 0, 0, outside_root_message(allowed_root, root_kind))
         };
     }
 
@@ -199,7 +582,8 @@ fn load_module(LoaderState state, string path, int id) -> LoadStep {
                 id = id,
                 program = program,
                 expression_count = expression_count,
-                type_ref_count = type_ref_count
+                type_ref_count = type_ref_count,
+                trusted_intrinsics = root_kind == "standard library root"
             };
 
             // Register the module before loading its imports, exactly as the
@@ -213,12 +597,21 @@ fn load_module(LoaderState state, string path, int id) -> LoadStep {
             while (index < program.declaration_count) {
                 match (program.declarations[index]) {
                     Import(keyword, import_path) {
-                        string import_canonical = canonical_path(join_path(directory, import_path));
-                        match (load_module(state, import_canonical, state.module_count)) {
-                            Failed(error) {
-                                return LoadStep.Failed { error = error };
+                        match (resolve_import(state, directory, import_path, allowed_root, root_kind)) {
+                            Failed(message) {
+                                Position at = position_of_token(keyword);
+                                return LoadStep.Failed {
+                                    error = load_error(path, at.line, at.column, message)
+                                };
                             }
-                            Ok(imported) {
+                            Ok(import_canonical, import_root, import_kind) {
+                                match (load_module(state, import_canonical, state.module_count, import_root, import_kind)) {
+                                    Failed(error) {
+                                        return LoadStep.Failed { error = error };
+                                    }
+                                    Ok(imported) {
+                                    }
+                                }
                             }
                         }
                     }
@@ -259,7 +652,7 @@ public fn load_program(string root_path) -> LoadResult {
     }
     LoaderState state = new_loader_state(parent_directory(root));
 
-    match (load_module(state, root, 0)) {
+    match (load_module(state, root, 0, state.root_directory, "root directory")) {
         Failed(error) {
             return LoadResult.Failure { error = error };
         }

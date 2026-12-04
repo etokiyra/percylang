@@ -1,0 +1,38 @@
+// purr/manifest_deps_probe.pcy - test probe for the dependency manifest API.
+//
+// Usage: manifest_deps_probe <purr.toml>
+// Prints "ok <name> <version> <count>" and one "dep <name> <version>" line per
+// dependency in file order, or the parser's positioned error on stderr. Exit
+// status is 0 on success, 1 on a read/parse error, and 2 on usage.
+
+import "manifest.pcy";
+
+fn main() {
+    if (length(argv()) != 2) {
+        eprint("usage: manifest_deps_probe <purr.toml>");
+        exit(2);
+    }
+
+    match (try_read_file(argv()[1])) {
+        Failed(message) {
+            eprint(message);
+            exit(1);
+        }
+        Ok(text) {
+            match (parse_full_manifest(text)) {
+                Ok(name, version, dependencies, dependency_count) {
+                    print("ok", name, version, dependency_count);
+                    int index = 0;
+                    while (index < dependency_count) {
+                        print("dep", dependencies[index].name, dependencies[index].version);
+                        index++;
+                    }
+                }
+                Failed(message) {
+                    eprint(message);
+                    exit(1);
+                }
+            }
+        }
+    }
+}

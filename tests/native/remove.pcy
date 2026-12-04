@@ -1,0 +1,35 @@
+fn main() {
+    map[string]int ages = new map[string]int;
+    ages["a"] = 1;
+    ages["b"] = 2;
+    ages["c"] = 3;
+    print(length(ages), has(ages, "b"));
+    print(remove(ages, "b"), length(ages), has(ages, "b"));
+    print(remove(ages, "b"), length(ages));
+    print(has(ages, "a"), ages["a"], has(ages, "c"), ages["c"]);
+    print(remove(ages, "a"), length(ages), has(ages, "a"));
+    print(remove(ages, "c"), length(ages), has(ages, "c"));
+    print(remove(ages, "x"), length(ages));
+    ages["d"] = 4;
+    print(length(ages), ages["d"]);
+    map[string]string names = new map[string]string;
+    names["x"] = "hello";
+    print(remove(names, "x"), length(names));
+    print(remove(names, ""), length(names));
+
+    map[string]int many = new map[string]int;
+    many["a"] = 1;
+    many["b"] = 2;
+    many["c"] = 3;
+    many["d"] = 4;
+    many["e"] = 5;
+    many["f"] = 6;
+    many["g"] = 7;
+    many["h"] = 8;
+    print(length(many), remove(many, "d"), length(many), has(many, "d"), has(many, "e"));
+    print(many["a"], many["c"], many["e"], many["h"]);
+    print(remove(many, "a"), remove(many, "h"), length(many));
+    many["i"] = 9;
+    many["j"] = 10;
+    print(length(many), many["i"], many["j"], has(many, "b"), has(many, "g"));
+}

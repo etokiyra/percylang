@@ -506,22 +506,24 @@ data $blob9: 29 bytes 97 114 114 97 121 32 97 108 108 111 99 97 116 105 111 110 
 data $blob10: 38 bytes 97 114 114 97 121 32 97 99 99 101 115 115 32 111 110 32 97 32 110 117 108 108 32 97 114 114 97 121 32 114 101 102 101 114 101 110 99 101
 data $blob11: 32 bytes 108 101 110 103 116 104 32 111 102 32 97 32 110 117 108 108 32 97 114 114 97 121 32 114 101 102 101 114 101 110 99 101
 data $blob12: 32 bytes 97 112 112 101 110 100 32 116 111 32 97 32 110 117 108 108 32 97 114 114 97 121 32 114 101 102 101 114 101 110 99 101
-data $blob13: 46 bytes 112 117 114 114 58 32 98 121 116 101 32 97 114 114 97 121 32 99 111 110 116 97 105 110 115 32 97 32 78 85 76 32 98 121 116 101 32 97 116 32 105 110 100 101 120 32
-data $blob14: 18 bytes 98 121 116 101 32 97 114 114 97 121 32 105 115 32 110 117 108 108
-data $blob15: 32 bytes 98 121 116 101 32 97 114 114 97 121 32 101 108 101 109 101 110 116 32 115 105 122 101 32 105 115 32 110 111 116 32 49
-data $blob16: 19 bytes 112 117 114 114 58 32 115 116 114 105 110 103 32 105 110 100 101 120 32
-data $blob17: 22 bytes 112 117 114 114 58 32 115 117 98 115 116 114 105 110 103 32 114 97 110 103 101 32
-data $blob18: 18 bytes 112 117 114 114 58 32 115 104 105 102 116 32 99 111 117 110 116 32
-data $blob19: 17 bytes 32 105 115 32 111 117 116 115 105 100 101 32 48 46 46 54 51
-data $blob20: 2 bytes 46 46
-data $blob21: 1 bytes 32
-data $blob22: 4 bytes 116 114 117 101
-data $blob23: 5 bytes 102 97 108 115 101
-data $blob24: 1 bytes 48
-data $blob25: 1 bytes 10
-data $blob26: 1 bytes 32
-data $blob27: 4 bytes 115 97 109 101
-data $blob28: 5 bytes 111 116 104 101 114
+data $blob13: 37 bytes 97 114 114 97 121 32 115 108 105 99 101 32 111 110 32 97 32 110 117 108 108 32 97 114 114 97 121 32 114 101 102 101 114 101 110 99 101
+data $blob14: 33 bytes 97 114 114 97 121 32 115 108 105 99 101 32 114 97 110 103 101 32 105 115 32 111 117 116 32 111 102 32 114 97 110 103 101
+data $blob15: 46 bytes 112 117 114 114 58 32 98 121 116 101 32 97 114 114 97 121 32 99 111 110 116 97 105 110 115 32 97 32 78 85 76 32 98 121 116 101 32 97 116 32 105 110 100 101 120 32
+data $blob16: 18 bytes 98 121 116 101 32 97 114 114 97 121 32 105 115 32 110 117 108 108
+data $blob17: 32 bytes 98 121 116 101 32 97 114 114 97 121 32 101 108 101 109 101 110 116 32 115 105 122 101 32 105 115 32 110 111 116 32 49
+data $blob18: 19 bytes 112 117 114 114 58 32 115 116 114 105 110 103 32 105 110 100 101 120 32
+data $blob19: 22 bytes 112 117 114 114 58 32 115 117 98 115 116 114 105 110 103 32 114 97 110 103 101 32
+data $blob20: 18 bytes 112 117 114 114 58 32 115 104 105 102 116 32 99 111 117 110 116 32
+data $blob21: 17 bytes 32 105 115 32 111 117 116 115 105 100 101 32 48 46 46 54 51
+data $blob22: 2 bytes 46 46
+data $blob23: 1 bytes 32
+data $blob24: 4 bytes 116 114 117 101
+data $blob25: 5 bytes 102 97 108 115 101
+data $blob26: 1 bytes 48
+data $blob27: 1 bytes 10
+data $blob28: 1 bytes 32
+data $blob29: 4 bytes 115 97 109 101
+data $blob30: 5 bytes 111 116 104 101 114
 entry 0 @main
 fn @main () -> void
   b0: ref binding
@@ -530,15 +532,15 @@ fn @main () -> void
   b3: ref binding
   b4: ref binding
   b5: ref binding
-  b1: ref = data $blob27
+  b1: ref = data $blob29
   b0: ref = copy b1
-  b3: ref = data $blob27
+  b3: ref = data $blob29
   b2: ref = copy b3
-  b5: ref = data $blob28
+  b5: ref = data $blob30
   b4: ref = copy b5
-  call @41 b0
-  call @41 b2
-  call @41 b4
+  call @42 b0
+  call @42 b2
+  call @42 b4
 fn @$mmap (p0: int) -> int
   b0: int binding
   b1: int binding
@@ -1185,8 +1187,8 @@ fn @$write_byte_fd (p0: int, p1: int) -> void
   b3: ref binding
   b4: int binding
   b5: int binding
-  set_static $blob24 24 b1
-  b2: ref = data $blob24
+  set_static $blob26 24 b1
+  b2: ref = data $blob26
   b3: ref = raw_load64 b2 16
   b4: int = const 1
   b5: int = raw_syscall syscall b4 b0 b3 b4
@@ -1306,7 +1308,7 @@ fn @$fail_nul (p0: int) -> void
   b5: int binding
   b6: int binding
   b1: int = const 2
-  b2: ref = data $blob13
+  b2: ref = data $blob15
   call @22 b1 b2
   call @24 b1 b0
   b3: ref = data $blob4
@@ -1326,7 +1328,7 @@ fn @$fail_string_index (p0: int, p1: int) -> void
   b7: int binding
   b8: int binding
   b2: int = const 2
-  b3: ref = data $blob16
+  b3: ref = data $blob18
   call @22 b2 b3
   call @24 b2 b0
   b4: ref = data $blob6
@@ -1351,10 +1353,10 @@ fn @$fail_substring (p0: int, p1: int, p2: int) -> void
   b9: int binding
   b10: int binding
   b3: int = const 2
-  b4: ref = data $blob17
+  b4: ref = data $blob19
   call @22 b3 b4
   call @24 b3 b0
-  b5: ref = data $blob20
+  b5: ref = data $blob22
   call @22 b3 b5
   call @24 b3 b1
   b6: ref = data $blob6
@@ -1376,10 +1378,10 @@ fn @$fail_shift (p0: int) -> void
   b6: int binding
   b7: int binding
   b1: int = const 2
-  b2: ref = data $blob18
+  b2: ref = data $blob20
   call @22 b1 b2
   call @24 b1 b0
-  b3: ref = data $blob19
+  b3: ref = data $blob21
   call @22 b1 b3
   b4: ref = data $blob4
   call @22 b1 b4
@@ -1627,6 +1629,74 @@ fn @$array_at (p0: ref, p1: int) -> int
   b13: int = add b11 b3
   b14: int = add b13 b12
   return b14
+fn @$array_slice (p0: ref, p1: int, p2: int) -> ref
+  b0: ref binding
+  b1: int binding
+  b2: int binding
+  b3: int binding
+  b4: int binding
+  b5: int binding
+  b6: int binding
+  b7: int binding
+  b8: bool binding
+  b9: ref binding
+  b10: ref binding
+  b11: bool binding
+  b12: bool binding
+  b13: int binding
+  b14: bool binding
+  b15: ref binding
+  b16: ref binding
+  b17: int binding
+  b18: int binding
+  b19: ref binding
+  b20: int binding
+  b21: int binding
+  b22: int binding
+  b23: int binding
+  b24: int binding
+  b25: int binding
+  b26: int binding
+  b3: int = const 0
+  b4: int = const 8
+  b5: int = const 16
+  b6: int = const 24
+  b7: int = copy b0
+  b8: bool = equal b7 b3
+  branch b8 %0 %1
+  label %0
+  b9: ref = data $blob13
+  call @25 b9
+  b10: ref = copy b3
+  return b10
+  label %1
+  b11: bool = less_than b1 b3
+  branch b11 %2 %3
+  label %3
+  b12: bool = less_than b2 b1
+  branch b12 %2 %4
+  label %4
+  b13: int = raw_load64 b7 8
+  b14: bool = less_than b13 b2
+  branch b14 %2 %5
+  label %2
+  b15: ref = data $blob14
+  call @25 b15
+  b16: ref = copy b3
+  return b16
+  label %5
+  b17: int = subtract b2 b1
+  b18: int = raw_load64 b7 16
+  b19: ref = call @32 b17 b18
+  b20: int = multiply b17 b18
+  b21: int = raw_load64 b7 24
+  b22: int = add b21 b4
+  b23: int = multiply b1 b18
+  b24: int = add b22 b23
+  b25: int = raw_load64 b19 24
+  b26: int = add b25 b4
+  call @18 b26 b24 b20
+  return b19
 fn @$string_to_bytes (p0: ref) -> ref
   b0: ref binding
   b1: int binding
@@ -1680,7 +1750,7 @@ fn @$bytes_to_string (p0: ref) -> ref
   b8: bool = equal b7 b1
   branch b8 %0 %1
   label %0
-  b9: ref = data $blob14
+  b9: ref = data $blob16
   call @25 b9
   return b6
   label %1
@@ -1689,7 +1759,7 @@ fn @$bytes_to_string (p0: ref) -> ref
   b12: bool = equal b11 b3
   branch b12 %2 %3
   label %3
-  b13: ref = data $blob15
+  b13: ref = data $blob17
   call @25 b13
   return b6
   label %2
@@ -1831,7 +1901,7 @@ fn @$print (p0: ref) -> void
   b2: ref = raw_load64 b0 16
   b3: int = const 1
   b4: int = raw_syscall syscall b3 b3 b2 b1
-  b5: ref = data $blob25
+  b5: ref = data $blob27
   b6: ref = raw_load64 b5 16
   b7: int = const 1
   b8: int = raw_syscall syscall b7 b7 b6 b7
@@ -1841,7 +1911,7 @@ fn @$print_newline () -> void
   b1: ref binding
   b2: int binding
   b3: int binding
-  b0: ref = data $blob25
+  b0: ref = data $blob27
   b1: ref = raw_load64 b0 16
   b2: int = const 1
   b3: int = raw_syscall syscall b2 b2 b1 b2
@@ -1866,21 +1936,23 @@ data $blob9: 29 bytes 97 114 114 97 121 32 97 108 108 111 99 97 116 105 111 110 
 data $blob10: 38 bytes 97 114 114 97 121 32 97 99 99 101 115 115 32 111 110 32 97 32 110 117 108 108 32 97 114 114 97 121 32 114 101 102 101 114 101 110 99 101
 data $blob11: 32 bytes 108 101 110 103 116 104 32 111 102 32 97 32 110 117 108 108 32 97 114 114 97 121 32 114 101 102 101 114 101 110 99 101
 data $blob12: 32 bytes 97 112 112 101 110 100 32 116 111 32 97 32 110 117 108 108 32 97 114 114 97 121 32 114 101 102 101 114 101 110 99 101
-data $blob13: 46 bytes 112 117 114 114 58 32 98 121 116 101 32 97 114 114 97 121 32 99 111 110 116 97 105 110 115 32 97 32 78 85 76 32 98 121 116 101 32 97 116 32 105 110 100 101 120 32
-data $blob14: 18 bytes 98 121 116 101 32 97 114 114 97 121 32 105 115 32 110 117 108 108
-data $blob15: 32 bytes 98 121 116 101 32 97 114 114 97 121 32 101 108 101 109 101 110 116 32 115 105 122 101 32 105 115 32 110 111 116 32 49
-data $blob16: 19 bytes 112 117 114 114 58 32 115 116 114 105 110 103 32 105 110 100 101 120 32
-data $blob17: 22 bytes 112 117 114 114 58 32 115 117 98 115 116 114 105 110 103 32 114 97 110 103 101 32
-data $blob18: 18 bytes 112 117 114 114 58 32 115 104 105 102 116 32 99 111 117 110 116 32
-data $blob19: 17 bytes 32 105 115 32 111 117 116 115 105 100 101 32 48 46 46 54 51
-data $blob20: 2 bytes 46 46
-data $blob21: 1 bytes 32
-data $blob22: 4 bytes 116 114 117 101
-data $blob23: 5 bytes 102 97 108 115 101
-data $blob24: 1 bytes 48
-data $blob25: 1 bytes 10
-data $blob26: 1 bytes 32
-data $blob27: 8 bytes 113 117 97 114 116 101 114 115
+data $blob13: 37 bytes 97 114 114 97 121 32 115 108 105 99 101 32 111 110 32 97 32 110 117 108 108 32 97 114 114 97 121 32 114 101 102 101 114 101 110 99 101
+data $blob14: 33 bytes 97 114 114 97 121 32 115 108 105 99 101 32 114 97 110 103 101 32 105 115 32 111 117 116 32 111 102 32 114 97 110 103 101
+data $blob15: 46 bytes 112 117 114 114 58 32 98 121 116 101 32 97 114 114 97 121 32 99 111 110 116 97 105 110 115 32 97 32 78 85 76 32 98 121 116 101 32 97 116 32 105 110 100 101 120 32
+data $blob16: 18 bytes 98 121 116 101 32 97 114 114 97 121 32 105 115 32 110 117 108 108
+data $blob17: 32 bytes 98 121 116 101 32 97 114 114 97 121 32 101 108 101 109 101 110 116 32 115 105 122 101 32 105 115 32 110 111 116 32 49
+data $blob18: 19 bytes 112 117 114 114 58 32 115 116 114 105 110 103 32 105 110 100 101 120 32
+data $blob19: 22 bytes 112 117 114 114 58 32 115 117 98 115 116 114 105 110 103 32 114 97 110 103 101 32
+data $blob20: 18 bytes 112 117 114 114 58 32 115 104 105 102 116 32 99 111 117 110 116 32
+data $blob21: 17 bytes 32 105 115 32 111 117 116 115 105 100 101 32 48 46 46 54 51
+data $blob22: 2 bytes 46 46
+data $blob23: 1 bytes 32
+data $blob24: 4 bytes 116 114 117 101
+data $blob25: 5 bytes 102 97 108 115 101
+data $blob26: 1 bytes 48
+data $blob27: 1 bytes 10
+data $blob28: 1 bytes 32
+data $blob29: 8 bytes 113 117 97 114 116 101 114 115
 entry 0 @main
 fn @main () -> void
   b0: float64 binding
@@ -1896,8 +1968,8 @@ fn @main () -> void
   b4: bool = equalf b2 b3
   branch b4 %0 %1
   label %0
-  b5: ref = data $blob27
-  call @41 b5
+  b5: ref = data $blob29
+  call @42 b5
   label %1
 fn @$mmap (p0: int) -> int
   b0: int binding
@@ -2545,8 +2617,8 @@ fn @$write_byte_fd (p0: int, p1: int) -> void
   b3: ref binding
   b4: int binding
   b5: int binding
-  set_static $blob24 24 b1
-  b2: ref = data $blob24
+  set_static $blob26 24 b1
+  b2: ref = data $blob26
   b3: ref = raw_load64 b2 16
   b4: int = const 1
   b5: int = raw_syscall syscall b4 b0 b3 b4
@@ -2666,7 +2738,7 @@ fn @$fail_nul (p0: int) -> void
   b5: int binding
   b6: int binding
   b1: int = const 2
-  b2: ref = data $blob13
+  b2: ref = data $blob15
   call @22 b1 b2
   call @24 b1 b0
   b3: ref = data $blob4
@@ -2686,7 +2758,7 @@ fn @$fail_string_index (p0: int, p1: int) -> void
   b7: int binding
   b8: int binding
   b2: int = const 2
-  b3: ref = data $blob16
+  b3: ref = data $blob18
   call @22 b2 b3
   call @24 b2 b0
   b4: ref = data $blob6
@@ -2711,10 +2783,10 @@ fn @$fail_substring (p0: int, p1: int, p2: int) -> void
   b9: int binding
   b10: int binding
   b3: int = const 2
-  b4: ref = data $blob17
+  b4: ref = data $blob19
   call @22 b3 b4
   call @24 b3 b0
-  b5: ref = data $blob20
+  b5: ref = data $blob22
   call @22 b3 b5
   call @24 b3 b1
   b6: ref = data $blob6
@@ -2736,10 +2808,10 @@ fn @$fail_shift (p0: int) -> void
   b6: int binding
   b7: int binding
   b1: int = const 2
-  b2: ref = data $blob18
+  b2: ref = data $blob20
   call @22 b1 b2
   call @24 b1 b0
-  b3: ref = data $blob19
+  b3: ref = data $blob21
   call @22 b1 b3
   b4: ref = data $blob4
   call @22 b1 b4
@@ -2987,6 +3059,74 @@ fn @$array_at (p0: ref, p1: int) -> int
   b13: int = add b11 b3
   b14: int = add b13 b12
   return b14
+fn @$array_slice (p0: ref, p1: int, p2: int) -> ref
+  b0: ref binding
+  b1: int binding
+  b2: int binding
+  b3: int binding
+  b4: int binding
+  b5: int binding
+  b6: int binding
+  b7: int binding
+  b8: bool binding
+  b9: ref binding
+  b10: ref binding
+  b11: bool binding
+  b12: bool binding
+  b13: int binding
+  b14: bool binding
+  b15: ref binding
+  b16: ref binding
+  b17: int binding
+  b18: int binding
+  b19: ref binding
+  b20: int binding
+  b21: int binding
+  b22: int binding
+  b23: int binding
+  b24: int binding
+  b25: int binding
+  b26: int binding
+  b3: int = const 0
+  b4: int = const 8
+  b5: int = const 16
+  b6: int = const 24
+  b7: int = copy b0
+  b8: bool = equal b7 b3
+  branch b8 %0 %1
+  label %0
+  b9: ref = data $blob13
+  call @25 b9
+  b10: ref = copy b3
+  return b10
+  label %1
+  b11: bool = less_than b1 b3
+  branch b11 %2 %3
+  label %3
+  b12: bool = less_than b2 b1
+  branch b12 %2 %4
+  label %4
+  b13: int = raw_load64 b7 8
+  b14: bool = less_than b13 b2
+  branch b14 %2 %5
+  label %2
+  b15: ref = data $blob14
+  call @25 b15
+  b16: ref = copy b3
+  return b16
+  label %5
+  b17: int = subtract b2 b1
+  b18: int = raw_load64 b7 16
+  b19: ref = call @32 b17 b18
+  b20: int = multiply b17 b18
+  b21: int = raw_load64 b7 24
+  b22: int = add b21 b4
+  b23: int = multiply b1 b18
+  b24: int = add b22 b23
+  b25: int = raw_load64 b19 24
+  b26: int = add b25 b4
+  call @18 b26 b24 b20
+  return b19
 fn @$string_to_bytes (p0: ref) -> ref
   b0: ref binding
   b1: int binding
@@ -3040,7 +3180,7 @@ fn @$bytes_to_string (p0: ref) -> ref
   b8: bool = equal b7 b1
   branch b8 %0 %1
   label %0
-  b9: ref = data $blob14
+  b9: ref = data $blob16
   call @25 b9
   return b6
   label %1
@@ -3049,7 +3189,7 @@ fn @$bytes_to_string (p0: ref) -> ref
   b12: bool = equal b11 b3
   branch b12 %2 %3
   label %3
-  b13: ref = data $blob15
+  b13: ref = data $blob17
   call @25 b13
   return b6
   label %2
@@ -3191,7 +3331,7 @@ fn @$print (p0: ref) -> void
   b2: ref = raw_load64 b0 16
   b3: int = const 1
   b4: int = raw_syscall syscall b3 b3 b2 b1
-  b5: ref = data $blob25
+  b5: ref = data $blob27
   b6: ref = raw_load64 b5 16
   b7: int = const 1
   b8: int = raw_syscall syscall b7 b7 b6 b7
@@ -3201,7 +3341,7 @@ fn @$print_newline () -> void
   b1: ref binding
   b2: int binding
   b3: int binding
-  b0: ref = data $blob25
+  b0: ref = data $blob27
   b1: ref = raw_load64 b0 16
   b2: int = const 1
   b3: int = raw_syscall syscall b2 b2 b1 b2
@@ -3226,23 +3366,25 @@ data $blob9: 29 bytes 97 114 114 97 121 32 97 108 108 111 99 97 116 105 111 110 
 data $blob10: 38 bytes 97 114 114 97 121 32 97 99 99 101 115 115 32 111 110 32 97 32 110 117 108 108 32 97 114 114 97 121 32 114 101 102 101 114 101 110 99 101
 data $blob11: 32 bytes 108 101 110 103 116 104 32 111 102 32 97 32 110 117 108 108 32 97 114 114 97 121 32 114 101 102 101 114 101 110 99 101
 data $blob12: 32 bytes 97 112 112 101 110 100 32 116 111 32 97 32 110 117 108 108 32 97 114 114 97 121 32 114 101 102 101 114 101 110 99 101
-data $blob13: 46 bytes 112 117 114 114 58 32 98 121 116 101 32 97 114 114 97 121 32 99 111 110 116 97 105 110 115 32 97 32 78 85 76 32 98 121 116 101 32 97 116 32 105 110 100 101 120 32
-data $blob14: 18 bytes 98 121 116 101 32 97 114 114 97 121 32 105 115 32 110 117 108 108
-data $blob15: 32 bytes 98 121 116 101 32 97 114 114 97 121 32 101 108 101 109 101 110 116 32 115 105 122 101 32 105 115 32 110 111 116 32 49
-data $blob16: 19 bytes 112 117 114 114 58 32 115 116 114 105 110 103 32 105 110 100 101 120 32
-data $blob17: 22 bytes 112 117 114 114 58 32 115 117 98 115 116 114 105 110 103 32 114 97 110 103 101 32
-data $blob18: 18 bytes 112 117 114 114 58 32 115 104 105 102 116 32 99 111 117 110 116 32
-data $blob19: 17 bytes 32 105 115 32 111 117 116 115 105 100 101 32 48 46 46 54 51
-data $blob20: 2 bytes 46 46
-data $blob21: 1 bytes 32
-data $blob22: 4 bytes 116 114 117 101
-data $blob23: 5 bytes 102 97 108 115 101
-data $blob24: 1 bytes 48
-data $blob25: 1 bytes 10
-data $blob26: 1 bytes 32
-data $blob27: 1 bytes 45
-data $blob28: 1 bytes 48
-data $blob29: 1 bytes 48
+data $blob13: 37 bytes 97 114 114 97 121 32 115 108 105 99 101 32 111 110 32 97 32 110 117 108 108 32 97 114 114 97 121 32 114 101 102 101 114 101 110 99 101
+data $blob14: 33 bytes 97 114 114 97 121 32 115 108 105 99 101 32 114 97 110 103 101 32 105 115 32 111 117 116 32 111 102 32 114 97 110 103 101
+data $blob15: 46 bytes 112 117 114 114 58 32 98 121 116 101 32 97 114 114 97 121 32 99 111 110 116 97 105 110 115 32 97 32 78 85 76 32 98 121 116 101 32 97 116 32 105 110 100 101 120 32
+data $blob16: 18 bytes 98 121 116 101 32 97 114 114 97 121 32 105 115 32 110 117 108 108
+data $blob17: 32 bytes 98 121 116 101 32 97 114 114 97 121 32 101 108 101 109 101 110 116 32 115 105 122 101 32 105 115 32 110 111 116 32 49
+data $blob18: 19 bytes 112 117 114 114 58 32 115 116 114 105 110 103 32 105 110 100 101 120 32
+data $blob19: 22 bytes 112 117 114 114 58 32 115 117 98 115 116 114 105 110 103 32 114 97 110 103 101 32
+data $blob20: 18 bytes 112 117 114 114 58 32 115 104 105 102 116 32 99 111 117 110 116 32
+data $blob21: 17 bytes 32 105 115 32 111 117 116 115 105 100 101 32 48 46 46 54 51
+data $blob22: 2 bytes 46 46
+data $blob23: 1 bytes 32
+data $blob24: 4 bytes 116 114 117 101
+data $blob25: 5 bytes 102 97 108 115 101
+data $blob26: 1 bytes 48
+data $blob27: 1 bytes 10
+data $blob28: 1 bytes 32
+data $blob29: 1 bytes 45
+data $blob30: 1 bytes 48
+data $blob31: 1 bytes 48
 entry 0 @main
 fn @main () -> void
   b0: int binding
@@ -3255,19 +3397,19 @@ fn @main () -> void
   b7: int binding
   b8: int binding
   b0: int = const 5
-  call @45 b0
+  call @46 b0
   b1: int = const 0
-  call @45 b1
+  call @46 b1
   b2: int = const 7
   b3: int = negate b2
-  call @45 b3
+  call @46 b3
   b5: int = const 9223372036854775807
   b4: int = copy b5
   b6: int = const 1
   b7: int = add b4 b6
   b8: int = copy b4
   b4: int = copy b7
-  call @45 b4
+  call @46 b4
 fn @$mmap (p0: int) -> int
   b0: int binding
   b1: int binding
@@ -3914,8 +4056,8 @@ fn @$write_byte_fd (p0: int, p1: int) -> void
   b3: ref binding
   b4: int binding
   b5: int binding
-  set_static $blob24 24 b1
-  b2: ref = data $blob24
+  set_static $blob26 24 b1
+  b2: ref = data $blob26
   b3: ref = raw_load64 b2 16
   b4: int = const 1
   b5: int = raw_syscall syscall b4 b0 b3 b4
@@ -4035,7 +4177,7 @@ fn @$fail_nul (p0: int) -> void
   b5: int binding
   b6: int binding
   b1: int = const 2
-  b2: ref = data $blob13
+  b2: ref = data $blob15
   call @22 b1 b2
   call @24 b1 b0
   b3: ref = data $blob4
@@ -4055,7 +4197,7 @@ fn @$fail_string_index (p0: int, p1: int) -> void
   b7: int binding
   b8: int binding
   b2: int = const 2
-  b3: ref = data $blob16
+  b3: ref = data $blob18
   call @22 b2 b3
   call @24 b2 b0
   b4: ref = data $blob6
@@ -4080,10 +4222,10 @@ fn @$fail_substring (p0: int, p1: int, p2: int) -> void
   b9: int binding
   b10: int binding
   b3: int = const 2
-  b4: ref = data $blob17
+  b4: ref = data $blob19
   call @22 b3 b4
   call @24 b3 b0
-  b5: ref = data $blob20
+  b5: ref = data $blob22
   call @22 b3 b5
   call @24 b3 b1
   b6: ref = data $blob6
@@ -4105,10 +4247,10 @@ fn @$fail_shift (p0: int) -> void
   b6: int binding
   b7: int binding
   b1: int = const 2
-  b2: ref = data $blob18
+  b2: ref = data $blob20
   call @22 b1 b2
   call @24 b1 b0
-  b3: ref = data $blob19
+  b3: ref = data $blob21
   call @22 b1 b3
   b4: ref = data $blob4
   call @22 b1 b4
@@ -4356,6 +4498,74 @@ fn @$array_at (p0: ref, p1: int) -> int
   b13: int = add b11 b3
   b14: int = add b13 b12
   return b14
+fn @$array_slice (p0: ref, p1: int, p2: int) -> ref
+  b0: ref binding
+  b1: int binding
+  b2: int binding
+  b3: int binding
+  b4: int binding
+  b5: int binding
+  b6: int binding
+  b7: int binding
+  b8: bool binding
+  b9: ref binding
+  b10: ref binding
+  b11: bool binding
+  b12: bool binding
+  b13: int binding
+  b14: bool binding
+  b15: ref binding
+  b16: ref binding
+  b17: int binding
+  b18: int binding
+  b19: ref binding
+  b20: int binding
+  b21: int binding
+  b22: int binding
+  b23: int binding
+  b24: int binding
+  b25: int binding
+  b26: int binding
+  b3: int = const 0
+  b4: int = const 8
+  b5: int = const 16
+  b6: int = const 24
+  b7: int = copy b0
+  b8: bool = equal b7 b3
+  branch b8 %0 %1
+  label %0
+  b9: ref = data $blob13
+  call @25 b9
+  b10: ref = copy b3
+  return b10
+  label %1
+  b11: bool = less_than b1 b3
+  branch b11 %2 %3
+  label %3
+  b12: bool = less_than b2 b1
+  branch b12 %2 %4
+  label %4
+  b13: int = raw_load64 b7 8
+  b14: bool = less_than b13 b2
+  branch b14 %2 %5
+  label %2
+  b15: ref = data $blob14
+  call @25 b15
+  b16: ref = copy b3
+  return b16
+  label %5
+  b17: int = subtract b2 b1
+  b18: int = raw_load64 b7 16
+  b19: ref = call @32 b17 b18
+  b20: int = multiply b17 b18
+  b21: int = raw_load64 b7 24
+  b22: int = add b21 b4
+  b23: int = multiply b1 b18
+  b24: int = add b22 b23
+  b25: int = raw_load64 b19 24
+  b26: int = add b25 b4
+  call @18 b26 b24 b20
+  return b19
 fn @$string_to_bytes (p0: ref) -> ref
   b0: ref binding
   b1: int binding
@@ -4409,7 +4619,7 @@ fn @$bytes_to_string (p0: ref) -> ref
   b8: bool = equal b7 b1
   branch b8 %0 %1
   label %0
-  b9: ref = data $blob14
+  b9: ref = data $blob16
   call @25 b9
   return b6
   label %1
@@ -4418,7 +4628,7 @@ fn @$bytes_to_string (p0: ref) -> ref
   b12: bool = equal b11 b3
   branch b12 %2 %3
   label %3
-  b13: ref = data $blob15
+  b13: ref = data $blob17
   call @25 b13
   return b6
   label %2
@@ -4551,7 +4761,7 @@ fn @$print_newline () -> void
   b1: ref binding
   b2: int binding
   b3: int binding
-  b0: ref = data $blob25
+  b0: ref = data $blob27
   b1: ref = raw_load64 b0 16
   b2: int = const 1
   b3: int = raw_syscall syscall b2 b2 b1 b2
@@ -4583,14 +4793,14 @@ fn @$digits (p0: int) -> void
   b5: bool = equal b3 b4
   branch b5 %1 %0
   label %0
-  call @43 b3
+  call @44 b3
   label %1
   b6: int = negate b2
   b7: int = const 48
   b8: int = add b6 b7
-  set_static $blob29 24 b8
-  b9: ref = data $blob29
-  call @42 b9
+  set_static $blob31 24 b8
+  b9: ref = data $blob31
+  call @43 b9
   return
 fn @$print_int_raw (p0: int) -> void
   b0: int binding
@@ -4606,23 +4816,23 @@ fn @$print_int_raw (p0: int) -> void
   b3: bool = less_than b0 b1
   branch b3 %2 %3
   label %2
-  b4: ref = data $blob27
-  call @42 b4
+  b4: ref = data $blob29
+  call @43 b4
   jump %4
   label %3
   b0: int = negate b0
   label %4
-  call @43 b0
+  call @44 b0
   jump %5
   label %0
-  b5: ref = data $blob28
-  call @42 b5
+  b5: ref = data $blob30
+  call @43 b5
   label %5
   return
 fn @$print_int (p0: int) -> void
   b0: int binding
-  call @44 b0
-  call @41
+  call @45 b0
+  call @42
   return
 
 `
@@ -4643,24 +4853,26 @@ data $blob9: 29 bytes 97 114 114 97 121 32 97 108 108 111 99 97 116 105 111 110 
 data $blob10: 38 bytes 97 114 114 97 121 32 97 99 99 101 115 115 32 111 110 32 97 32 110 117 108 108 32 97 114 114 97 121 32 114 101 102 101 114 101 110 99 101
 data $blob11: 32 bytes 108 101 110 103 116 104 32 111 102 32 97 32 110 117 108 108 32 97 114 114 97 121 32 114 101 102 101 114 101 110 99 101
 data $blob12: 32 bytes 97 112 112 101 110 100 32 116 111 32 97 32 110 117 108 108 32 97 114 114 97 121 32 114 101 102 101 114 101 110 99 101
-data $blob13: 46 bytes 112 117 114 114 58 32 98 121 116 101 32 97 114 114 97 121 32 99 111 110 116 97 105 110 115 32 97 32 78 85 76 32 98 121 116 101 32 97 116 32 105 110 100 101 120 32
-data $blob14: 18 bytes 98 121 116 101 32 97 114 114 97 121 32 105 115 32 110 117 108 108
-data $blob15: 32 bytes 98 121 116 101 32 97 114 114 97 121 32 101 108 101 109 101 110 116 32 115 105 122 101 32 105 115 32 110 111 116 32 49
-data $blob16: 19 bytes 112 117 114 114 58 32 115 116 114 105 110 103 32 105 110 100 101 120 32
-data $blob17: 22 bytes 112 117 114 114 58 32 115 117 98 115 116 114 105 110 103 32 114 97 110 103 101 32
-data $blob18: 18 bytes 112 117 114 114 58 32 115 104 105 102 116 32 99 111 117 110 116 32
-data $blob19: 17 bytes 32 105 115 32 111 117 116 115 105 100 101 32 48 46 46 54 51
-data $blob20: 2 bytes 46 46
-data $blob21: 1 bytes 32
-data $blob22: 4 bytes 116 114 117 101
-data $blob23: 5 bytes 102 97 108 115 101
-data $blob24: 1 bytes 48
-data $blob25: 1 bytes 10
-data $blob26: 1 bytes 32
-data $blob27: 4 bytes 116 114 117 101
-data $blob28: 5 bytes 102 97 108 115 101
+data $blob13: 37 bytes 97 114 114 97 121 32 115 108 105 99 101 32 111 110 32 97 32 110 117 108 108 32 97 114 114 97 121 32 114 101 102 101 114 101 110 99 101
+data $blob14: 33 bytes 97 114 114 97 121 32 115 108 105 99 101 32 114 97 110 103 101 32 105 115 32 111 117 116 32 111 102 32 114 97 110 103 101
+data $blob15: 46 bytes 112 117 114 114 58 32 98 121 116 101 32 97 114 114 97 121 32 99 111 110 116 97 105 110 115 32 97 32 78 85 76 32 98 121 116 101 32 97 116 32 105 110 100 101 120 32
+data $blob16: 18 bytes 98 121 116 101 32 97 114 114 97 121 32 105 115 32 110 117 108 108
+data $blob17: 32 bytes 98 121 116 101 32 97 114 114 97 121 32 101 108 101 109 101 110 116 32 115 105 122 101 32 105 115 32 110 111 116 32 49
+data $blob18: 19 bytes 112 117 114 114 58 32 115 116 114 105 110 103 32 105 110 100 101 120 32
+data $blob19: 22 bytes 112 117 114 114 58 32 115 117 98 115 116 114 105 110 103 32 114 97 110 103 101 32
+data $blob20: 18 bytes 112 117 114 114 58 32 115 104 105 102 116 32 99 111 117 110 116 32
+data $blob21: 17 bytes 32 105 115 32 111 117 116 115 105 100 101 32 48 46 46 54 51
+data $blob22: 2 bytes 46 46
+data $blob23: 1 bytes 32
+data $blob24: 4 bytes 116 114 117 101
+data $blob25: 5 bytes 102 97 108 115 101
+data $blob26: 1 bytes 48
+data $blob27: 1 bytes 10
+data $blob28: 1 bytes 32
 data $blob29: 4 bytes 116 114 117 101
 data $blob30: 5 bytes 102 97 108 115 101
+data $blob31: 4 bytes 116 114 117 101
+data $blob32: 5 bytes 102 97 108 115 101
 entry 0 @main
 fn @main () -> void
   b0: bool binding
@@ -4678,13 +4890,13 @@ fn @main () -> void
   b12: int binding
   b13: bool binding
   b0: bool = const true
-  call @43 b0
+  call @44 b0
   b1: bool = const false
-  call @43 b1
+  call @44 b1
   b2: int = const 1
   b3: int = const 2
   b4: bool = less_than b2 b3
-  call @43 b4
+  call @44 b4
   b5: bool = const true
   branch b5 %0 %1
   label %1
@@ -4693,7 +4905,7 @@ fn @main () -> void
   label %0
   b6: bool = const false
   label %2
-  call @43 b6
+  call @44 b6
   b7: int = const 3
   b8: int = const 3
   b9: bool = equal b7 b8
@@ -4707,7 +4919,7 @@ fn @main () -> void
   b13: bool = less_than b11 b12
   b10: bool = copy b13
   label %5
-  call @43 b10
+  call @44 b10
 fn @$mmap (p0: int) -> int
   b0: int binding
   b1: int binding
@@ -5354,8 +5566,8 @@ fn @$write_byte_fd (p0: int, p1: int) -> void
   b3: ref binding
   b4: int binding
   b5: int binding
-  set_static $blob24 24 b1
-  b2: ref = data $blob24
+  set_static $blob26 24 b1
+  b2: ref = data $blob26
   b3: ref = raw_load64 b2 16
   b4: int = const 1
   b5: int = raw_syscall syscall b4 b0 b3 b4
@@ -5475,7 +5687,7 @@ fn @$fail_nul (p0: int) -> void
   b5: int binding
   b6: int binding
   b1: int = const 2
-  b2: ref = data $blob13
+  b2: ref = data $blob15
   call @22 b1 b2
   call @24 b1 b0
   b3: ref = data $blob4
@@ -5495,7 +5707,7 @@ fn @$fail_string_index (p0: int, p1: int) -> void
   b7: int binding
   b8: int binding
   b2: int = const 2
-  b3: ref = data $blob16
+  b3: ref = data $blob18
   call @22 b2 b3
   call @24 b2 b0
   b4: ref = data $blob6
@@ -5520,10 +5732,10 @@ fn @$fail_substring (p0: int, p1: int, p2: int) -> void
   b9: int binding
   b10: int binding
   b3: int = const 2
-  b4: ref = data $blob17
+  b4: ref = data $blob19
   call @22 b3 b4
   call @24 b3 b0
-  b5: ref = data $blob20
+  b5: ref = data $blob22
   call @22 b3 b5
   call @24 b3 b1
   b6: ref = data $blob6
@@ -5545,10 +5757,10 @@ fn @$fail_shift (p0: int) -> void
   b6: int binding
   b7: int binding
   b1: int = const 2
-  b2: ref = data $blob18
+  b2: ref = data $blob20
   call @22 b1 b2
   call @24 b1 b0
-  b3: ref = data $blob19
+  b3: ref = data $blob21
   call @22 b1 b3
   b4: ref = data $blob4
   call @22 b1 b4
@@ -5796,6 +6008,74 @@ fn @$array_at (p0: ref, p1: int) -> int
   b13: int = add b11 b3
   b14: int = add b13 b12
   return b14
+fn @$array_slice (p0: ref, p1: int, p2: int) -> ref
+  b0: ref binding
+  b1: int binding
+  b2: int binding
+  b3: int binding
+  b4: int binding
+  b5: int binding
+  b6: int binding
+  b7: int binding
+  b8: bool binding
+  b9: ref binding
+  b10: ref binding
+  b11: bool binding
+  b12: bool binding
+  b13: int binding
+  b14: bool binding
+  b15: ref binding
+  b16: ref binding
+  b17: int binding
+  b18: int binding
+  b19: ref binding
+  b20: int binding
+  b21: int binding
+  b22: int binding
+  b23: int binding
+  b24: int binding
+  b25: int binding
+  b26: int binding
+  b3: int = const 0
+  b4: int = const 8
+  b5: int = const 16
+  b6: int = const 24
+  b7: int = copy b0
+  b8: bool = equal b7 b3
+  branch b8 %0 %1
+  label %0
+  b9: ref = data $blob13
+  call @25 b9
+  b10: ref = copy b3
+  return b10
+  label %1
+  b11: bool = less_than b1 b3
+  branch b11 %2 %3
+  label %3
+  b12: bool = less_than b2 b1
+  branch b12 %2 %4
+  label %4
+  b13: int = raw_load64 b7 8
+  b14: bool = less_than b13 b2
+  branch b14 %2 %5
+  label %2
+  b15: ref = data $blob14
+  call @25 b15
+  b16: ref = copy b3
+  return b16
+  label %5
+  b17: int = subtract b2 b1
+  b18: int = raw_load64 b7 16
+  b19: ref = call @32 b17 b18
+  b20: int = multiply b17 b18
+  b21: int = raw_load64 b7 24
+  b22: int = add b21 b4
+  b23: int = multiply b1 b18
+  b24: int = add b22 b23
+  b25: int = raw_load64 b19 24
+  b26: int = add b25 b4
+  call @18 b26 b24 b20
+  return b19
 fn @$string_to_bytes (p0: ref) -> ref
   b0: ref binding
   b1: int binding
@@ -5849,7 +6129,7 @@ fn @$bytes_to_string (p0: ref) -> ref
   b8: bool = equal b7 b1
   branch b8 %0 %1
   label %0
-  b9: ref = data $blob14
+  b9: ref = data $blob16
   call @25 b9
   return b6
   label %1
@@ -5858,7 +6138,7 @@ fn @$bytes_to_string (p0: ref) -> ref
   b12: bool = equal b11 b3
   branch b12 %2 %3
   label %3
-  b13: ref = data $blob15
+  b13: ref = data $blob17
   call @25 b13
   return b6
   label %2
@@ -6000,24 +6280,12 @@ fn @$print (p0: ref) -> void
   b2: ref = raw_load64 b0 16
   b3: int = const 1
   b4: int = raw_syscall syscall b3 b3 b2 b1
-  b5: ref = data $blob25
+  b5: ref = data $blob27
   b6: ref = raw_load64 b5 16
   b7: int = const 1
   b8: int = raw_syscall syscall b7 b7 b6 b7
   return
 fn @$print_bool_raw (p0: bool) -> void
-  b0: bool binding
-  b1: ref binding
-  branch b0 %0 %1
-  label %0
-  b1: ref = data $blob27
-  call @40 b1
-  return
-  label %1
-  b1: ref = data $blob28
-  call @40 b1
-  return
-fn @$print_bool (p0: bool) -> void
   b0: bool binding
   b1: ref binding
   branch b0 %0 %1
@@ -6029,12 +6297,24 @@ fn @$print_bool (p0: bool) -> void
   b1: ref = data $blob30
   call @41 b1
   return
+fn @$print_bool (p0: bool) -> void
+  b0: bool binding
+  b1: ref binding
+  branch b0 %0 %1
+  label %0
+  b1: ref = data $blob31
+  call @42 b1
+  return
+  label %1
+  b1: ref = data $blob32
+  call @42 b1
+  return
 fn @$print_newline () -> void
   b0: ref binding
   b1: ref binding
   b2: int binding
   b3: int binding
-  b0: ref = data $blob25
+  b0: ref = data $blob27
   b1: ref = raw_load64 b0 16
   b2: int = const 1
   b3: int = raw_syscall syscall b2 b2 b1 b2

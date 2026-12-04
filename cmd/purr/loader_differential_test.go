@@ -403,13 +403,133 @@ func loaderCases() []loaderCase {
 			},
 			root: "main.pcy",
 		},
+		{
+			description: "standard library import",
+			files: map[string]string{
+				"main.pcy":       "import \"std/string.pcy\";\nfn main() {\n}\n",
+				"std/string.pcy": "public fn sample() -> int {\n    return 1;\n}\n",
+				"unrelated.pcy":  "public fn unrelated() -> int {\n    return 2;\n}\n",
+			},
+			root: "main.pcy",
+		},
+		{
+			description: "standard library module imports a sibling relatively",
+			files: map[string]string{
+				"main.pcy":       "import \"std/string.pcy\";\nfn main() {\n}\n",
+				"std/string.pcy": "import \"helper.pcy\";\npublic fn sample() -> int {\n    return helper();\n}\n",
+				"std/helper.pcy": "public fn helper() -> int {\n    return 1;\n}\n",
+			},
+			root: "main.pcy",
+		},
+		{
+			description: "standard library import escaping its root is rejected",
+			files: map[string]string{
+				"main.pcy":       "import \"std/../outside.pcy\";\nfn main() {\n}\n",
+				"std/string.pcy": "public fn sample() -> int {\n    return 1;\n}\n",
+				"outside.pcy":    "public fn outside() -> int {\n    return 1;\n}\n",
+			},
+			root: "main.pcy",
+		},
+		{
+			description: "standard library import missing a file",
+			files: map[string]string{
+				"main.pcy":       "import \"std/missing.pcy\";\nfn main() {\n}\n",
+				"std/string.pcy": "public fn sample() -> int {\n    return 1;\n}\n",
+			},
+			root: "main.pcy",
+		},
+		{
+			description: "standard library import with no standard root",
+			files: map[string]string{
+				"main.pcy": "import \"std/string.pcy\";\nfn main() {\n}\n",
+			},
+			root: "main.pcy",
+		},
+		{
+			description: "package import loads the package library",
+			files: map[string]string{
+				"purr.toml":            "[package]\nname = \"demo\"\nversion = \"1.0.0\"\n",
+				"src/main.pcy":         "import \"pkg/a\";\nfn main() {\n}\n",
+				"vendor/a/purr.toml":   "[package]\nname = \"a\"\nversion = \"1.0.0\"\n",
+				"vendor/a/src/lib.pcy": "public fn value() -> int {\n    return 1;\n}\n",
+			},
+			root: "src/main.pcy",
+		},
+		{
+			description: "package import of an explicit submodule",
+			files: map[string]string{
+				"purr.toml":               "[package]\nname = \"demo\"\nversion = \"1.0.0\"\n",
+				"src/main.pcy":            "import \"pkg/a/helper.pcy\";\nfn main() {\n}\n",
+				"vendor/a/src/lib.pcy":    "public fn value() -> int {\n    return 1;\n}\n",
+				"vendor/a/src/helper.pcy": "public fn helper() -> int {\n    return 2;\n}\n",
+			},
+			root: "src/main.pcy",
+		},
+		{
+			description: "package module imports a sibling relatively",
+			files: map[string]string{
+				"purr.toml":               "[package]\nname = \"demo\"\nversion = \"1.0.0\"\n",
+				"src/main.pcy":            "import \"pkg/a\";\nfn main() {\n}\n",
+				"vendor/a/src/lib.pcy":    "import \"helper.pcy\";\npublic fn value() -> int {\n    return helper();\n}\n",
+				"vendor/a/src/helper.pcy": "public fn helper() -> int {\n    return 2;\n}\n",
+			},
+			root: "src/main.pcy",
+		},
+		{
+			description: "package module imports another package",
+			files: map[string]string{
+				"purr.toml":            "[package]\nname = \"demo\"\nversion = \"1.0.0\"\n",
+				"src/main.pcy":         "import \"pkg/a\";\nfn main() {\n}\n",
+				"vendor/a/src/lib.pcy": "import \"pkg/b\";\npublic fn value() -> int {\n    return b_value();\n}\n",
+				"vendor/b/src/lib.pcy": "public fn b_value() -> int {\n    return 2;\n}\n",
+			},
+			root: "src/main.pcy",
+		},
+		{
+			description: "package import escaping its package is rejected",
+			files: map[string]string{
+				"purr.toml":            "[package]\nname = \"demo\"\nversion = \"1.0.0\"\n",
+				"src/main.pcy":         "import \"pkg/a/../../b/src/lib.pcy\";\nfn main() {\n}\n",
+				"vendor/a/src/lib.pcy": "public fn value() -> int {\n    return 1;\n}\n",
+				"vendor/b/src/lib.pcy": "public fn value() -> int {\n    return 2;\n}\n",
+			},
+			root: "src/main.pcy",
+		},
+		{
+			description: "package import without a project is rejected",
+			files: map[string]string{
+				"src/main.pcy": "import \"pkg/a\";\nfn main() {\n}\n",
+			},
+			root: "src/main.pcy",
+		},
+		{
+			description: "package import without a vendor directory is rejected",
+			files: map[string]string{
+				"purr.toml":    "[package]\nname = \"demo\"\nversion = \"1.0.0\"\n",
+				"src/main.pcy": "import \"pkg/a\";\nfn main() {\n}\n",
+			},
+			root: "src/main.pcy",
+		},
+		{
+			description: "package import with an invalid package name is rejected",
+			files: map[string]string{
+				"purr.toml":            "[package]\nname = \"demo\"\nversion = \"1.0.0\"\n",
+				"src/main.pcy":         "import \"pkg/../evil\";\nfn main() {\n}\n",
+				"vendor/a/src/lib.pcy": "public fn value() -> int {\n    return 1;\n}\n",
+			},
+			root: "src/main.pcy",
+		},
 	}
 }
 
 // TestPercyLoaderMatchesReference compares the Percy loader with the Go loader
 // over the targeted trees.
 func TestPercyLoaderMatchesReference(t *testing.T) {
-	t.Parallel()
+	// Standard-library discovery reads the environment and the home directory,
+	// so this comparison is serial: a fixed empty value plus an empty home keeps
+	// the fallback locations from depending on the machine.
+	t.Setenv("PERCY_STD_ROOT", "")
+	t.Setenv("HOME", t.TempDir())
 	requireToolchain(t)
 
 	executable := buildPercyProgram(t, "loader", percyLoadProgram())
@@ -469,6 +589,78 @@ func TestPercyLoaderMatchesReference(t *testing.T) {
 	}
 	t.Logf("loader: %d targeted trees identical to the reference loader, %d skipped as root", compared, skipped)
 	t.Logf("loader: %d relative root spellings identical to the reference loader", relativeCompared)
+}
+
+// TestPercyLoaderStandardLibraryEnvironment compares the two loaders when the
+// standard-library root comes from PERCY_STD_ROOT rather than an ancestor.
+func TestPercyLoaderStandardLibraryEnvironment(t *testing.T) {
+	requireToolchain(t)
+
+	executable := buildPercyProgram(t, "loader", percyLoadProgram())
+	probeDirectory := t.TempDir()
+
+	project := t.TempDir()
+	writeSourceFile(t, filepath.Join(project, "main.pcy"), "import \"std/string.pcy\";\nfn main() {\n}\n")
+	root := filepath.Join(project, "main.pcy")
+	library := t.TempDir()
+	writeSourceFile(t, filepath.Join(library, "string.pcy"), "public fn sample() -> int {\n    return 1;\n}\n")
+
+	t.Setenv("PERCY_STD_ROOT", library)
+	want := renderGoLoad(t, root)
+	got := runPercyLoader(t, executable, probeDirectory, root)
+	if got != want {
+		t.Fatalf("PERCY_STD_ROOT loader result differs\n--- probe ---\n%s--- reference ---\n%s", got, want)
+	}
+}
+
+// TestPercyLoaderStandardLibraryHome compares the two loaders when the root is
+// the per-user install location and no ancestor standard library exists.
+func TestPercyLoaderStandardLibraryHome(t *testing.T) {
+	requireToolchain(t)
+
+	executable := buildPercyProgram(t, "loader", percyLoadProgram())
+	probeDirectory := t.TempDir()
+
+	project := t.TempDir()
+	writeSourceFile(t, filepath.Join(project, "main.pcy"), "import \"std/string.pcy\";\nfn main() {\n}\n")
+	root := filepath.Join(project, "main.pcy")
+	home := t.TempDir()
+	writeSourceFile(t, filepath.Join(home, ".local", "lib", "percy", "std", "string.pcy"), "public fn sample() -> int {\n    return 1;\n}\n")
+
+	t.Setenv("PERCY_STD_ROOT", "")
+	t.Setenv("HOME", home)
+	// The nearest standard-library ancestor of the temporary project must not
+	// exist, or it would win over the home install.
+	if _, err := os.Stat(filepath.Join(filepath.Dir(project), "std")); err == nil {
+		t.Skip("a std directory above the temporary project would win discovery")
+	}
+
+	want := renderGoLoad(t, root)
+	got := runPercyLoader(t, executable, probeDirectory, root)
+	if got != want {
+		t.Fatalf("home loader result differs\n--- probe ---\n%s--- reference ---\n%s", got, want)
+	}
+}
+
+// TestPercyLoaderStandardLibraryUnusableRoot compares the two loaders when
+// PERCY_STD_ROOT names something that is not a directory.
+func TestPercyLoaderStandardLibraryUnusableRoot(t *testing.T) {
+	requireToolchain(t)
+
+	executable := buildPercyProgram(t, "loader", percyLoadProgram())
+	probeDirectory := t.TempDir()
+
+	project := t.TempDir()
+	writeSourceFile(t, filepath.Join(project, "main.pcy"), "import \"std/string.pcy\";\nfn main() {\n}\n")
+	root := filepath.Join(project, "main.pcy")
+	missing := filepath.Join(project, "no-such-std")
+	t.Setenv("PERCY_STD_ROOT", missing)
+
+	want := renderGoLoad(t, root)
+	got := runPercyLoader(t, executable, probeDirectory, root)
+	if got != want {
+		t.Fatalf("unusable-root loader result differs\n--- probe ---\n%s--- reference ---\n%s", got, want)
+	}
 }
 
 // TestPercyLoaderTestsModules compares the loader over tests/modules, the real
@@ -642,4 +834,97 @@ func TestPercyLoaderFullPipeline(t *testing.T) {
 		t.Fatalf("tests/modules: the program printed\n%q\nwant\n%q", result.stdout, string(expected))
 	}
 	t.Logf("loader pipeline: tests/modules matched the reference unit and printed its expected output under %s", filepath.Base(compiler[0]))
+}
+
+// TestPercyLoaderStandardLibraryFullPipeline loads, checks, and emits the
+// standard-library fixture entirely with the Percy-written stages, compares the
+// unit with the reference, and runs it under the compiler CC selects. Discovery
+// finds the repository's std directory from the fixture's ancestor chain.
+func runStandardLibraryPipeline(t *testing.T, name string, moduleCount int) {
+	t.Helper()
+	requireToolchain(t)
+
+	executable := buildPercyProgram(t, "loadunit", percyLoadUnitProgram())
+	probeDirectory := t.TempDir()
+
+	rootPath, err := filepath.Abs(filepath.Join("..", "..", "tests", name+".pcy"))
+	if err != nil {
+		t.Fatalf("resolving tests/"+name+".pcy: %v", err)
+	}
+	expected, err := os.ReadFile(filepath.Join("..", "..", "tests", name+".expected"))
+	if err != nil {
+		t.Fatalf("reading tests/"+name+".expected: %v", err)
+	}
+
+	modules, err := loader.Load(rootPath)
+	if err != nil {
+		t.Fatalf("the reference loader rejected tests/"+name+".pcy: %v", err)
+	}
+	if len(modules) != moduleCount {
+		t.Fatalf("loaded %d modules, want the root and the standard module", len(modules))
+	}
+	checked, checkError := checker.CheckModules(modules)
+	if checkError != nil {
+		t.Fatalf("the reference checker rejected tests/"+name+".pcy: %v", checkError)
+	}
+	referenceText, generationError := codegen.Generate(modules, checked)
+	if generationError != nil {
+		t.Fatalf("the reference generator rejected tests/"+name+".pcy: %v", generationError)
+	}
+
+	if err := os.WriteFile(filepath.Join(probeDirectory, "input.txt"), []byte(rootPath), 0o644); err != nil {
+		t.Fatalf("writing input.txt: %v", err)
+	}
+	probe := exec.Command(executable)
+	probe.Dir = probeDirectory
+	var stdout, stderr bytes.Buffer
+	probe.Stdout = &stdout
+	probe.Stderr = &stderr
+	if err := probe.Run(); err != nil {
+		t.Fatalf("running the loadunit probe: %v (stderr: %s)", err, stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("the loadunit probe wrote to stderr: %s", stderr.String())
+	}
+	if difference := unitDifference(stdout.String(), referenceText); difference != "" {
+		t.Fatalf("tests/"+name+".pcy: the self-hosted unit differs: %s", difference)
+	}
+
+	compiler, err := discoverCompiler()
+	if err != nil {
+		t.Fatalf("discovering the C compiler: %v", err)
+	}
+	compileFlags, linkFlags := gcBuildFlags()
+	programDirectory := t.TempDir()
+	result, err := buildAndRunProgram(t, compiler, compileFlags, linkFlags, programDirectory, stdout.String(), 0)
+	if err != nil {
+		t.Fatalf("tests/"+name+".pcy: %v", err)
+	}
+	if result.status != 0 || result.stderr != "" {
+		t.Fatalf("tests/"+name+".pcy: the program exited %d and wrote %q to stderr", result.status, result.stderr)
+	}
+	if result.stdout != string(expected) {
+		t.Fatalf("tests/"+name+".pcy: the program printed\n%q\nwant\n%q", result.stdout, string(expected))
+	}
+	t.Logf("loader pipeline: tests/"+name+".pcy matched the reference unit and printed its expected output under %s", filepath.Base(compiler[0]))
+}
+
+func TestPercyLoaderStandardLibraryFullPipeline(t *testing.T) {
+	t.Parallel()
+	runStandardLibraryPipeline(t, "std_string", 2)
+}
+
+func TestPercyLoaderStandardArrayFullPipeline(t *testing.T) {
+	t.Parallel()
+	runStandardLibraryPipeline(t, "std_array", 2)
+}
+
+func TestPercyLoaderStandardIoFullPipeline(t *testing.T) {
+	t.Parallel()
+	runStandardLibraryPipeline(t, "std_io", 3)
+}
+
+func TestPercyLoaderStandardMapFullPipeline(t *testing.T) {
+	t.Parallel()
+	runStandardLibraryPipeline(t, "std_map", 2)
 }

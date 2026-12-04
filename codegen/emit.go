@@ -703,6 +703,43 @@ func (g *generator) callExpression(expression *parser.CallExpr) (string, error) 
 			return "", err
 		}
 		return fmt.Sprintf("%s(%s, %s)", runtime.MapHasFunction, mapExpression, keyExpression), nil
+	case checker.BuiltinMapRemove:
+		mapExpression, err := g.expression(expression.Arguments[0])
+		if err != nil {
+			return "", err
+		}
+		keyExpression, err := g.expression(expression.Arguments[1])
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s(%s, %s)", runtime.MapRemoveFunction, mapExpression, keyExpression), nil
+	case checker.BuiltinArraySlice:
+		arguments := make([]string, 0, 3)
+		for _, argumentExpression := range expression.Arguments {
+			rendered, err := g.expression(argumentExpression)
+			if err != nil {
+				return "", err
+			}
+			arguments = append(arguments, rendered)
+		}
+		return fmt.Sprintf("%s(%s)", runtime.ArraySliceFunction, strings.Join(arguments, ", ")), nil
+	case checker.BuiltinIterItems:
+		argument := expression.Arguments[0]
+		argumentType, err := g.expressionType(argument)
+		if err != nil {
+			return "", err
+		}
+		rendered, err := g.expression(argument)
+		if err != nil {
+			return "", err
+		}
+		if argumentType.IsArray() {
+			return rendered, nil
+		}
+		if argumentType.IsMap() {
+			return fmt.Sprintf("%s(%s)", runtime.MapKeysFunction, rendered), nil
+		}
+		return "", &Error{Line: argument.Pos().Line, Column: argument.Pos().Column, Message: fmt.Sprintf("for-in requires an array or a map, found %s", argumentType)}
 	case checker.BuiltinReadFile:
 		argument, err := g.expression(expression.Arguments[0])
 		if err != nil {
@@ -855,10 +892,10 @@ func (g *generator) builtinKind(callee parser.Expr) checker.BuiltinKind {
 	return symbol.Function.Builtin
 }
 
-// newArrayExpression renders "new Element[length]" as a runtime allocation.
-// The allocation is zero-initialized by the collector.
+// newArrayExpression renders "new Element[length]" as a runtime allocation, or
+// "new Element[] { ... }" as a literal copied into a fresh array.
 func (g *generator) newArrayExpression(expression *parser.NewArrayExpr) (string, error) {
-	if expression == nil || expression.Element == nil || expression.Length == nil {
+	if expression == nil || expression.Element == nil {
 		return "", &Error{Line: 1, Column: 1, Message: "incomplete array creation"}
 	}
 	elementType, err := g.declaredType(expression.Element)
@@ -868,6 +905,25 @@ func (g *generator) newArrayExpression(expression *parser.NewArrayExpr) (string,
 	elementCType, err := cType(elementType)
 	if err != nil {
 		return "", &Error{Line: expression.At.Line, Column: expression.At.Column, Message: err.Error()}
+	}
+	if expression.Literal {
+		if len(expression.Elements) == 0 {
+			return fmt.Sprintf("%s(0, sizeof(%s), NULL)", runtime.ArrayLiteralFunction, elementCType), nil
+		}
+		rendered := make([]string, 0, len(expression.Elements))
+		for _, element := range expression.Elements {
+			text, err := g.expression(element)
+			if err != nil {
+				return "", err
+			}
+			rendered = append(rendered, text)
+		}
+		return fmt.Sprintf("%s(%d, sizeof(%s), (const void *)(%s[]){%s})",
+			runtime.ArrayLiteralFunction, len(rendered), elementCType, elementCType,
+			strings.Join(rendered, ", ")), nil
+	}
+	if expression.Length == nil {
+		return "", &Error{Line: expression.At.Line, Column: expression.At.Column, Message: "incomplete array creation"}
 	}
 	length, err := g.expression(expression.Length)
 	if err != nil {

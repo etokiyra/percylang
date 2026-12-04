@@ -12,6 +12,16 @@ public union ManifestResult {
     Failed { string message; }
 }
 
+public struct Dependency {
+    string name;
+    string version;
+}
+
+public union FullManifestResult {
+    Ok { string name; string version; Dependency[] dependencies; int dependency_count; }
+    Failed { string message; }
+}
+
 union StringResult {
     Ok { string value; int line; int column; }
     Failed
@@ -26,8 +36,12 @@ struct ManifestParser {
     bool has_package;
     bool has_name;
     bool has_version;
+    bool has_dependencies;
+    bool in_dependencies;
     string name;
     string version;
+    Dependency[] dependencies;
+    int dependency_count;
     bool failed;
     string error;
 }
@@ -289,8 +303,10 @@ fn scan_key_token(ManifestParser parser) -> string {
 }
 
 // parse_header parses one bracketed table line. The raw table text is kept as
-// written for the unexpected-table message.
-fn parse_header(ManifestParser parser, bool package_seen) {
+// written for the unexpected-table message. [package] must come first and only
+// once; [dependencies] may follow it once, and every entry after it belongs to
+// that table.
+fn parse_header(ManifestParser parser) {
     int start_line = parser.line;
     int start_column = parser.column;
     int start_index = parser.index;
@@ -323,16 +339,31 @@ fn parse_header(ManifestParser parser, bool package_seen) {
     }
 
     string raw = substring(parser.text, start_index, parser.index);
-    if (raw != "[package]") {
-        fail_at(parser, start_line, start_column, "unexpected table " + echo_slot(raw));
+    if (raw == "[package]") {
+        if (parser.has_package) {
+            fail_at(parser, start_line, start_column, "duplicate [package] table");
+            return;
+        }
+        parser.has_package = true;
+        parser.in_dependencies = false;
+        finish_line(parser);
         return;
     }
-    if (package_seen) {
-        fail_at(parser, start_line, start_column, "duplicate [package] table");
+    if (raw == "[dependencies]") {
+        if (!parser.has_package) {
+            fail_at(parser, start_line, start_column, "unexpected table " + echo_slot(raw));
+            return;
+        }
+        if (parser.has_dependencies) {
+            fail_at(parser, start_line, start_column, "duplicate [dependencies] table");
+            return;
+        }
+        parser.has_dependencies = true;
+        parser.in_dependencies = true;
+        finish_line(parser);
         return;
     }
-    parser.has_package = true;
-    finish_line(parser);
+    fail_at(parser, start_line, start_column, "unexpected table " + echo_slot(raw));
 }
 
 fn parse_string(ManifestParser parser) -> StringResult {
@@ -466,7 +497,9 @@ fn validate_name(ManifestParser parser, string value, int line, int column) -> b
     return true;
 }
 
-fn validate_version(ManifestParser parser, string value, int line, int column) -> bool {
+// version_error_text returns the reason a version is malformed, or the empty
+// string when it is a valid MAJOR.MINOR.PATCH.
+fn version_error_text(string value) -> string {
     int size = length(value);
     int parts = 1;
     int part_length = 0;
@@ -489,9 +522,7 @@ fn validate_version(ManifestParser parser, string value, int line, int column) -
         empty_part = true;
     }
     if (parts != 3 || empty_part) {
-        fail_at(parser, line, column,
-            "invalid version " + echo_slot(value) + ": expected MAJOR.MINOR.PATCH");
-        return false;
+        return "expected MAJOR.MINOR.PATCH";
     }
 
     int start = 0;
@@ -503,34 +534,202 @@ fn validate_version(ManifestParser parser, string value, int line, int column) -
         }
         int length_part = end - start;
         if (length_part < 1 || length_part > 9) {
-            fail_at(parser, line, column,
-                "invalid version " + echo_slot(value) +
-                ": a version part must have 1 to 9 digits");
-            return false;
+            return "a version part must have 1 to 9 digits";
         }
         int digit_index = start;
         while (digit_index < end) {
             if (!is_digit(value[digit_index])) {
-                fail_at(parser, line, column,
-                    "invalid version " + echo_slot(value) +
-                    ": a version part must have 1 to 9 digits");
-                return false;
+                return "a version part must have 1 to 9 digits";
             }
             digit_index++;
         }
         if (length_part > 1 && value[start] == 48) {
-            fail_at(parser, line, column,
-                "invalid version " + echo_slot(value) +
-                ": a version part must not have a leading zero");
-            return false;
+            return "a version part must not have a leading zero";
         }
         start = end + 1;
         part++;
     }
+    return "";
+}
+
+fn validate_version(ManifestParser parser, string value, int line, int column) -> bool {
+    string reason = version_error_text(value);
+    if (reason != "") {
+        fail_at(parser, line, column, "invalid version " + echo_slot(value) + ": " + reason);
+        return false;
+    }
     return true;
 }
 
+// range_token_error_text validates one comparator token. "*" is the only
+// token without a version part.
+fn range_token_error_text(string token) -> string {
+    if (token == "*") {
+        return "";
+    }
+    if (token == "") {
+        return "empty comparator";
+    }
+    int first = token[0];
+    string version = token;
+    if (first == 94 || first == 126) { // ^ or ~
+        version = substring(token, 1, length(token));
+    } else if (first == 62 || first == 60) { // > or <
+        if (length(token) > 1 && token[1] == 61) { // >= or <=
+            version = substring(token, 2, length(token));
+        } else {
+            version = substring(token, 1, length(token));
+        }
+    } else if (first == 61) { // =
+        version = substring(token, 1, length(token));
+    }
+    if (version == "") {
+        return "missing version after comparator";
+    }
+    return version_error_text(version);
+}
+
+// manifest_version_range_error_text validates an exact version, a caret/tilde
+// range, a comparison, "*", or space-separated comparators.
+fn manifest_version_range_error_text(string value) -> string {
+    if (value == "*") {
+        return "";
+    }
+    if (value == "") {
+        return "must not be empty";
+    }
+    int size = length(value);
+    int index = 0;
+    int token_count = 0;
+    while (index < size) {
+        while (index < size && value[index] == 32) {
+            index++;
+        }
+        if (index >= size) {
+            break;
+        }
+        int start = index;
+        while (index < size && value[index] != 32) {
+            index++;
+        }
+        string token = substring(value, start, index);
+        if (token == "*") {
+            return "the wildcard must be the whole range";
+        }
+        string reason = range_token_error_text(token);
+        if (reason != "") {
+            return reason;
+        }
+        token_count++;
+    }
+    if (token_count == 0) {
+        return "must not be empty";
+    }
+    return "";
+}
+
+fn validate_dependency_range(ManifestParser parser, string value, int line, int column) -> bool {
+    string reason = manifest_version_range_error_text(value);
+    if (reason != "") {
+        fail_at(parser, line, column,
+            "invalid version range " + echo_slot(value) + ": " + reason);
+        return false;
+    }
+    return true;
+}
+
+// manifest_dependency_name_error_text is the package-name rule under the
+// dependency label, so a dependency key and a package name cannot drift.
+fn manifest_dependency_name_error_text(string value) -> string {
+    string message = manifest_name_error_text(value);
+    if (message == "") {
+        return "";
+    }
+    int prefix = length("invalid package name ");
+    return "invalid dependency name " + substring(message, prefix, length(message));
+}
+
+fn validate_dependency_name(ManifestParser parser, string value, int line, int column) -> bool {
+    string message = manifest_dependency_name_error_text(value);
+    if (message != "") {
+        fail_at(parser, line, column, message);
+        return false;
+    }
+    return true;
+}
+
+fn find_dependency(ManifestParser parser, string name) -> int {
+    int index = 0;
+    while (index < parser.dependency_count) {
+        if (parser.dependencies[index].name == name) {
+            return index;
+        }
+        index++;
+    }
+    return -1;
+}
+
+// parse_dependency_entry parses "name = \"version\"" inside [dependencies].
+fn parse_dependency_entry(ManifestParser parser) {
+    int start_line = parser.line;
+    int start_column = parser.column;
+
+    if (!is_letter(peek(parser))) {
+        fail_at(parser, start_line, start_column, "expected dependency name");
+        return;
+    }
+    string name = scan_key_token(parser);
+    if (find_dependency(parser, name) >= 0) {
+        fail_at(parser, start_line, start_column, "duplicate dependency " + echo_slot(name));
+        return;
+    }
+
+    skip_space(parser);
+    if (peek(parser) != 61) { // '='
+        if (peek(parser) == 13 && peek_next(parser) != 10) {
+            fail_here(parser, "stray carriage return");
+        } else {
+            fail_here(parser, "expected = after key " + name);
+        }
+        return;
+    }
+    advance(parser); // '='
+    skip_space(parser);
+    if (peek(parser) != 34) { // '"'
+        if (peek(parser) == 13 && peek_next(parser) != 10) {
+            fail_here(parser, "stray carriage return");
+        } else {
+            fail_here(parser, "expected a string value for " + name);
+        }
+        return;
+    }
+
+    StringResult parsed = parse_string(parser);
+    match (parsed) {
+        Failed {
+            return;
+        }
+        Ok(version, version_line, version_column) {
+            if (!finish_line(parser)) {
+                return;
+            }
+            if (!validate_dependency_name(parser, name, start_line, start_column)) {
+                return;
+            }
+            if (!validate_dependency_range(parser, version, version_line, version_column)) {
+                return;
+            }
+            push(parser.dependencies, Dependency { name = name, version = version });
+            parser.dependency_count++;
+        }
+    }
+}
+
 fn parse_entry(ManifestParser parser) {
+    if (parser.in_dependencies) {
+        parse_dependency_entry(parser);
+        return;
+    }
     int start_line = parser.line;
     int start_column = parser.column;
 
@@ -618,7 +817,7 @@ fn parse_entry(ManifestParser parser) {
     }
 }
 
-public fn parse_manifest(string text) -> ManifestResult {
+fn run_manifest_parser(string text) -> ManifestParser {
     ManifestParser parser = ManifestParser {
         text = text,
         size = length(text),
@@ -628,8 +827,12 @@ public fn parse_manifest(string text) -> ManifestResult {
         has_package = false,
         has_name = false,
         has_version = false,
+        has_dependencies = false,
+        in_dependencies = false,
         name = "",
         version = "",
+        dependencies = new Dependency[0],
+        dependency_count = 0,
         failed = false,
         error = ""
     };
@@ -647,7 +850,7 @@ public fn parse_manifest(string text) -> ManifestResult {
             } else if (parser.index != start_index) {
                 fail_at(parser, start_line, start_column, "expected [package]");
             } else if (peek(parser) == 91) { // '['
-                parse_header(parser, false);
+                parse_header(parser);
             } else {
                 fail_at(parser, start_line, start_column, "expected [package]");
             }
@@ -664,7 +867,7 @@ public fn parse_manifest(string text) -> ManifestResult {
         } else if (parser.index != start_index) {
             fail_at(parser, start_line, start_column, "expected key name or version");
         } else if (peek(parser) == 91) { // '['
-            parse_header(parser, true);
+            parse_header(parser);
         } else {
             parse_entry(parser);
         }
@@ -679,9 +882,28 @@ public fn parse_manifest(string text) -> ManifestResult {
             fail_here(parser, "missing key version");
         }
     }
+    return parser;
+}
 
+public fn parse_manifest(string text) -> ManifestResult {
+    ManifestParser parser = run_manifest_parser(text);
     if (parser.failed) {
         return ManifestResult.Failed { message = parser.error };
     }
     return ManifestResult.Ok { name = parser.name, version = parser.version };
+}
+
+// parse_full_manifest is the additive form used by dependency tooling. It
+// returns the package identity and the [dependencies] entries in file order.
+public fn parse_full_manifest(string text) -> FullManifestResult {
+    ManifestParser parser = run_manifest_parser(text);
+    if (parser.failed) {
+        return FullManifestResult.Failed { message = parser.error };
+    }
+    return FullManifestResult.Ok {
+        name = parser.name,
+        version = parser.version,
+        dependencies = parser.dependencies,
+        dependency_count = parser.dependency_count
+    };
 }

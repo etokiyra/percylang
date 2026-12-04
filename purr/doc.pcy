@@ -1,0 +1,638 @@
+// purr/doc.pcy - `purr doc` Markdown documentation generation.
+//
+// The command lexes and parses one source file with the Percy-written stages
+// and prints Markdown for its public declarations. Private and default
+// declarations are omitted. A contiguous run of "//" lines immediately above
+// a declaration becomes its description; comments are taken from the source
+// text because the AST does not carry them.
+//
+// Output is deterministic: a title, then sections in the order Functions,
+// Structs, Enums, Unions, with declarations in source order. One file with no
+// -o prints to standard output with the base name as its title. A directory,
+// or any target with -o, is treated as a project: every .pcy file beneath the
+// target is documented into <output>/<relative>.md with the relative path as
+// its title, and <output>/index.md links them all. A directory defaults its
+// output to <path>/docs.
+
+import "std/string.pcy";
+import "../selfhost/lexer/lexer.pcy";
+import "../selfhost/parser/parser.pcy";
+
+public union DocResult {
+    Ok { string text; }
+    Failed { int line; int column; string message; }
+}
+
+fn doc_help_text() -> string {
+    return "Percy documentation\n" +
+        "\n" +
+        "Usage:\n" +
+        "  purr doc <file.pcy>\n" +
+        "  purr doc <path> [-o <output-dir>]\n" +
+        "\n" +
+        "One file with no -o prints Markdown for its public functions,\n" +
+        "structs, enums, and unions to standard output. A directory, or any\n" +
+        "target with -o, writes one Markdown file per .pcy module plus\n" +
+        "index.md; a directory defaults to <path>/docs. A run of // comments\n" +
+        "directly above a declaration becomes its description.\n" +
+        "\n" +
+        "Options:\n" +
+        "  -o, --output <dir>  Write project documentation into this directory\n" +
+        "  -h, --help          Show this help";
+}
+
+fn doc_basename(string path) -> string {
+    int slash = -1;
+    int index = 0;
+    while (index < length(path)) {
+        if (path[index] == 47) {
+            slash = index;
+        }
+        index++;
+    }
+    return substring(path, slash + 1, length(path));
+}
+
+fn doc_type(TypeRef reference) -> string {
+    match (reference) {
+        Named(node_id, name) {
+            return name.text;
+        }
+        Array(node_id, element) {
+            return doc_type(element) + "[]";
+        }
+        Map(node_id, keyword, key, value) {
+            return "map[" + doc_type(key) + "]" + doc_type(value);
+        }
+    }
+}
+
+fn doc_return_type(OptionalType type) -> string {
+    match (type) {
+        Absent {
+            return "";
+        }
+        Present(type_ref) {
+            return " -> " + doc_type(type_ref);
+        }
+    }
+}
+
+fn doc_is_public(Visibility visibility) -> bool {
+    match (visibility) {
+        Public {
+            return true;
+        }
+        Default {
+            return false;
+        }
+        Private {
+            return false;
+        }
+    }
+}
+
+// doc_comment_lines collects the contiguous "//" lines directly above a
+// one-based declaration line, in source order.
+fn doc_comment_lines(string[] lines, int declaration_line) -> string[] {
+    string[] reversed = new string[0];
+    int index = declaration_line - 2;
+    while (index >= 0) {
+        string text = trim(lines[index]);
+        if (length(text) < 2 || substring(text, 0, 2) != "//") {
+            break;
+        }
+        string body = substring(text, 2, length(text));
+        if (length(body) > 0 && body[0] == 32) {
+            body = substring(body, 1, length(body));
+        }
+        push(reversed, body);
+        index--;
+    }
+    string[] result = new string[length(reversed)];
+    index = 0;
+    while (index < length(reversed)) {
+        result[index] = reversed[length(reversed) - 1 - index];
+        index++;
+    }
+    return result;
+}
+
+fn doc_comment_text(string[] comments) -> string {
+    string text = "";
+    int index = 0;
+    while (index < length(comments)) {
+        text += comments[index] + "\n";
+        index++;
+    }
+    return text;
+}
+
+fn doc_entry(string name, string description, string signature) -> string {
+    string entry = "### `" + name + "`\n\n";
+    if (description != "") {
+        entry += description + "\n";
+    }
+    entry += "```percy\n" + signature + "\n```\n\n";
+    return entry;
+}
+
+fn doc_function_signature(Token name, Parameter[] parameters, int parameter_count,
+    OptionalType return_type) -> string {
+    string signature = "public fn " + name.text + "(";
+    int index = 0;
+    while (index < parameter_count) {
+        if (index > 0) {
+            signature += ", ";
+        }
+        signature += doc_type(parameters[index].type) + " " + parameters[index].name.text;
+        index++;
+    }
+    signature += ")" + doc_return_type(return_type);
+    return signature;
+}
+
+fn doc_struct_signature(Token name, Field[] fields, int field_count) -> string {
+    string signature = "public struct " + name.text + " {";
+    int index = 0;
+    while (index < field_count) {
+        signature += "\n    " + doc_type(fields[index].type) + " " + fields[index].name.text + ";";
+        index++;
+    }
+    signature += "\n}";
+    return signature;
+}
+
+fn doc_enum_signature(Token name, EnumCase[] cases, int case_count) -> string {
+    string signature = "public enum " + name.text + " {";
+    int index = 0;
+    while (index < case_count) {
+        signature += "\n    " + cases[index].name.text;
+        if (index + 1 < case_count) {
+            signature += ",";
+        }
+        index++;
+    }
+    signature += "\n}";
+    return signature;
+}
+
+fn doc_variant_fields(Field[] fields, int field_count) -> string {
+    string text = "";
+    int index = 0;
+    while (index < field_count) {
+        if (index > 0) {
+            text += " ";
+        }
+        text += doc_type(fields[index].type) + " " + fields[index].name.text + ";";
+        index++;
+    }
+    return text;
+}
+
+fn doc_union_signature(Token name, VariantDecl[] variants, int variant_count) -> string {
+    string signature = "public union " + name.text + " {";
+    int index = 0;
+    while (index < variant_count) {
+        signature += "\n    " + variants[index].name.text;
+        if (variants[index].field_count > 0) {
+            signature += " { " + doc_variant_fields(variants[index].fields,
+                variants[index].field_count) + " }";
+        }
+        index++;
+    }
+    signature += "\n}";
+    return signature;
+}
+
+fn doc_strip_trailing_newlines(string text) -> string {
+    int end = length(text);
+    while (end > 0 && text[end - 1] == 10) {
+        end--;
+    }
+    return substring(text, 0, end);
+}
+
+// doc_generate builds the Markdown for one parsed source file.
+fn doc_generate(string source, string title) -> DocResult {
+    match (lex(source)) {
+        Failure(line, column, message) {
+            return DocResult.Failed { line = line, column = column, message = message };
+        }
+        Success(tokens, token_count) {
+            match (parse(tokens, token_count)) {
+                Failure(error) {
+                    return DocResult.Failed {
+                        line = error.line,
+                        column = error.column,
+                        message = error.message
+                    };
+                }
+                Success(program, expression_count, type_ref_count) {
+                    string[] lines = split(source, "\n");
+                    string functions = "";
+                    string structs = "";
+                    string enums = "";
+                    string unions = "";
+                    int function_count = 0;
+                    int struct_count = 0;
+                    int enum_count = 0;
+                    int union_count = 0;
+
+                    int index = 0;
+                    while (index < program.declaration_count) {
+                        Decl declaration = program.declarations[index];
+                        match (declaration) {
+                            Import(keyword, path) {
+                            }
+                            Function(at, visibility, name, parameters, parameter_count, return_type, body) {
+                                if (doc_is_public(visibility)) {
+                                    string description = doc_comment_text(
+                                        doc_comment_lines(lines, at.line));
+                                    functions += doc_entry(name.text, description,
+                                        doc_function_signature(name, parameters,
+                                            parameter_count, return_type));
+                                    function_count++;
+                                }
+                            }
+                            Struct(at, visibility, name, fields, field_count) {
+                                if (doc_is_public(visibility)) {
+                                    string description = doc_comment_text(
+                                        doc_comment_lines(lines, at.line));
+                                    structs += doc_entry(name.text, description,
+                                        doc_struct_signature(name, fields, field_count));
+                                    struct_count++;
+                                }
+                            }
+                            Enum(at, visibility, name, cases, case_count) {
+                                if (doc_is_public(visibility)) {
+                                    string description = doc_comment_text(
+                                        doc_comment_lines(lines, at.line));
+                                    enums += doc_entry(name.text, description,
+                                        doc_enum_signature(name, cases, case_count));
+                                    enum_count++;
+                                }
+                            }
+                            Union(at, visibility, name, variants, variant_count) {
+                                if (doc_is_public(visibility)) {
+                                    string description = doc_comment_text(
+                                        doc_comment_lines(lines, at.line));
+                                    unions += doc_entry(name.text, description,
+                                        doc_union_signature(name, variants, variant_count));
+                                    union_count++;
+                                }
+                            }
+                        }
+                        index++;
+                    }
+
+                    string output = "# " + title + "\n\n";
+                    bool any = false;
+                    if (function_count > 0) {
+                        output += "## Functions\n\n" + functions;
+                        any = true;
+                    }
+                    if (struct_count > 0) {
+                        output += "## Structs\n\n" + structs;
+                        any = true;
+                    }
+                    if (enum_count > 0) {
+                        output += "## Enums\n\n" + enums;
+                        any = true;
+                    }
+                    if (union_count > 0) {
+                        output += "## Unions\n\n" + unions;
+                        any = true;
+                    }
+                    if (!any) {
+                        output += "No public declarations.\n";
+                    }
+                    return DocResult.Ok { text = doc_strip_trailing_newlines(output) };
+                }
+            }
+        }
+    }
+}
+
+fn doc_join(string root, string relative) -> string {
+    if (relative == "") {
+        return root;
+    }
+    if (length(root) > 0 && root[length(root) - 1] == 47) {
+        return root + relative;
+    }
+    return root + "/" + relative;
+}
+
+fn doc_parent(string path) -> string {
+    int slash = -1;
+    int index = 0;
+    while (index < length(path)) {
+        if (path[index] == 47) {
+            slash = index;
+        }
+        index++;
+    }
+    if (slash < 0) {
+        return "";
+    }
+    return substring(path, 0, slash);
+}
+
+// doc_ensure_directory creates one directory path, including missing parents.
+fn doc_ensure_directory(string path) -> string {
+    if (path == "" || path == ".") {
+        return "";
+    }
+    match (try_file_info(path)) {
+        Ok(is_file, is_directory, is_symlink, executable, size) {
+            if (is_directory) {
+                return "";
+            }
+            return path + " is not a directory";
+        }
+        Failed(message) {
+            return message;
+        }
+        Missing {
+        }
+    }
+    string parent = doc_parent(path);
+    if (parent != "" && parent != path) {
+        string error = doc_ensure_directory(parent);
+        if (error != "") {
+            return error;
+        }
+    }
+    match (try_create_directory(path)) {
+        Ok {
+            return "";
+        }
+        Failed(message) {
+            return message;
+        }
+    }
+}
+
+fn doc_markdown_name(string relative) -> string {
+    if (ends_with(relative, ".pcy")) {
+        return substring(relative, 0, length(relative) - 4) + ".md";
+    }
+    return relative + ".md";
+}
+
+fn doc_walk(string root, string relative, string[] paths, string[] relatives) -> string {
+    string path = doc_join(root, relative);
+    match (try_list_directory(path)) {
+        Failed(message) {
+            return message;
+        }
+        Ok(names) {
+            int index = 0;
+            while (index < length(names)) {
+                string name = names[index];
+                string child_relative = name;
+                if (relative != "") {
+                    child_relative = relative + "/" + name;
+                }
+                string child_path = doc_join(root, child_relative);
+                match (try_file_info(child_path)) {
+                    Ok(is_file, is_directory, is_symlink, executable, size) {
+                        if (is_symlink) {
+                        } else if (is_directory) {
+                            string error = doc_walk(root, child_relative, paths, relatives);
+                            if (error != "") {
+                                return error;
+                            }
+                        } else if (is_file && ends_with(name, ".pcy")) {
+                            push(paths, child_path);
+                            push(relatives, child_relative);
+                        }
+                    }
+                    Missing {
+                    }
+                    Failed(message) {
+                        return message;
+                    }
+                }
+                index++;
+            }
+        }
+    }
+    return "";
+}
+
+// doc_collect_project fills the module paths and their display-relative names.
+fn doc_collect_project(string root, string[] paths, string[] relatives) -> string {
+    match (try_file_info(root)) {
+        Missing {
+            return root + ": no such file or directory";
+        }
+        Failed(message) {
+            return message;
+        }
+        Ok(is_file, is_directory, is_symlink, executable, size) {
+            if (is_directory) {
+                return doc_walk(root, "", paths, relatives);
+            }
+            if (is_file) {
+                push(paths, root);
+                push(relatives, doc_basename(root));
+                return "";
+            }
+            return root + " is not a regular file or directory";
+        }
+    }
+    return "";
+}
+
+public fn run_doc_command() {
+    string[] arguments = argv();
+    int count = length(arguments);
+    bool want_help = false;
+    bool bad = false;
+    bool have_input = false;
+    bool have_output = false;
+    string input = "";
+    string output = "";
+
+    int index = 2;
+    while (index < count) {
+        string argument = arguments[index];
+        if (argument == "-h" || argument == "--help") {
+            want_help = true;
+        } else if (argument == "-o" || argument == "--output") {
+            if (have_output || index + 1 >= count) {
+                bad = true;
+            } else {
+                index++;
+                output = arguments[index];
+                if (output == "") {
+                    bad = true;
+                } else {
+                    have_output = true;
+                }
+            }
+        } else if (starts_with(argument, "--output=")) {
+            if (have_output) {
+                bad = true;
+            } else {
+                output = substring(argument, 9, length(argument));
+                if (output == "") {
+                    bad = true;
+                } else {
+                    have_output = true;
+                }
+            }
+        } else if (length(argument) > 0 && argument[0] == 45) {
+            bad = true;
+        } else if (have_input) {
+            bad = true;
+        } else {
+            input = argument;
+            have_input = true;
+        }
+        index++;
+    }
+
+    if (want_help) {
+        print(doc_help_text());
+        exit(0);
+    }
+    if (bad || !have_input) {
+        eprint("usage: purr doc <path> [-o <output-dir>]");
+        exit(2);
+    }
+
+    bool is_file = false;
+    match (try_file_info(input)) {
+        Missing {
+            eprint("purr doc: " + input + ": no such file or directory");
+            exit(1);
+        }
+        Failed(message) {
+            eprint("purr doc: " + message);
+            exit(1);
+        }
+        Ok(file, directory, is_symlink, executable, size) {
+            is_file = file;
+        }
+    }
+
+    if (!have_output && is_file) {
+        string source = "";
+        match (try_read_file(input)) {
+            Failed(message) {
+                eprint("purr doc: " + message);
+                exit(1);
+            }
+            Ok(text) {
+                source = text;
+            }
+        }
+        match (doc_generate(source, doc_basename(input))) {
+            Failed(line, column, message) {
+                if (line > 0) {
+                    eprint("purr doc: " + input + ":" + int_to_string(line) + ":" +
+                        int_to_string(column) + ": " + message);
+                } else {
+                    eprint("purr doc: " + message);
+                }
+                exit(1);
+            }
+            Ok(text) {
+                print(text);
+            }
+        }
+        exit(0);
+    }
+
+    string destination = output;
+    if (!have_output) {
+        destination = doc_join(input, "docs");
+    }
+
+    string[] paths = new string[0];
+    string[] relatives = new string[0];
+    string error = doc_collect_project(input, paths, relatives);
+    if (error != "") {
+        eprint("purr doc: " + error);
+        exit(1);
+    }
+    if (length(paths) == 0) {
+        print("no sources found");
+        exit(0);
+    }
+
+    error = doc_ensure_directory(destination);
+    if (error != "") {
+        eprint("purr doc: " + error);
+        exit(1);
+    }
+
+    string index_text = "# Documentation\n";
+    index = 0;
+    while (index < length(paths)) {
+        string source = "";
+        match (try_read_file(paths[index])) {
+            Failed(message) {
+                eprint("purr doc: " + message);
+                exit(1);
+            }
+            Ok(text) {
+                source = text;
+            }
+        }
+        string markdown = doc_markdown_name(relatives[index]);
+        match (doc_generate(source, relatives[index])) {
+            Failed(line, column, message) {
+                if (line > 0) {
+                    eprint("purr doc: " + paths[index] + ":" + int_to_string(line) + ":" +
+                        int_to_string(column) + ": " + message);
+                } else {
+                    eprint("purr doc: " + message);
+                }
+                exit(1);
+            }
+            Ok(text) {
+                string target = doc_join(destination, markdown);
+                string parent_error = doc_ensure_directory(doc_parent(target));
+                if (parent_error != "") {
+                    eprint("purr doc: " + parent_error);
+                    exit(1);
+                }
+                match (try_write_file(target, text + "\n")) {
+                    Ok {
+                    }
+                    Failed(message) {
+                        eprint("purr doc: " + message);
+                        exit(1);
+                    }
+                }
+            }
+        }
+        index_text += "\n- [" + relatives[index] + "](" + markdown + ")";
+        index++;
+    }
+    index_text += "\n";
+    error = doc_ensure_directory(destination);
+    if (error != "") {
+        eprint("purr doc: " + error);
+        exit(1);
+    }
+    match (try_write_file(doc_join(destination, "index.md"), index_text)) {
+        Ok {
+        }
+        Failed(message) {
+            eprint("purr doc: " + message);
+            exit(1);
+        }
+    }
+
+    string count_text = int_to_string(length(paths));
+    if (length(paths) == 1) {
+        print("documented " + count_text + " module");
+    } else {
+        print("documented " + count_text + " modules");
+    }
+}

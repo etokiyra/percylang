@@ -570,7 +570,7 @@ fn is_assignment(Expr expression) -> bool {
         Member(node_id, dot, receiver, member) { return false; }
         StructLiteral(node_id, type_ref, open_brace, fields, field_count) { return false; }
         VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) { return false; }
-        NewArray(node_id, at, element, length) { return false; }
+        NewArray(node_id, at, element, length, elements, element_count, literal) { return false; }
         NewMap(node_id, at, map_type) { return false; }
         Index(node_id, bracket, target, index) { return false; }
     }

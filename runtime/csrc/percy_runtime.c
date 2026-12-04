@@ -243,8 +243,34 @@ pcy_array *pcy_rt_array_new(int64_t length, int64_t element_size) {
     return array;
 }
 
-void *pcy_rt_array_at(const pcy_array *array, int64_t index) {
+pcy_array *pcy_rt_array_literal(int64_t length, int64_t element_size, const void *elements) {
+    pcy_array *array = pcy_rt_array_new(length, element_size);
+    if (length > 0) {
+        if (elements == NULL) {
+            pcy_rt_fail("array literal is missing its elements");
+        }
+        memcpy(array->data, elements, (size_t)length * (size_t)element_size);
+    }
+    return array;
+}
+
+pcy_array *pcy_rt_array_slice(const pcy_array *array, int64_t start, int64_t end) {
     if (array == NULL) {
+        pcy_rt_fail("array slice on a null array reference");
+    }
+    if (start < 0 || end < start || end > array->length) {
+        pcy_rt_fail("array slice range is out of range");
+    }
+    pcy_array *result = pcy_rt_array_new(end - start, array->element_size);
+    if (end > start) {
+        memcpy(result->data,
+               (const char *)array->data + (size_t)start * (size_t)array->element_size,
+               (size_t)(end - start) * (size_t)array->element_size);
+    }
+    return result;
+}
+
+void *pcy_rt_array_at(const pcy_array *array, int64_t index) {    if (array == NULL) {
         pcy_rt_fail("array access on a null array reference");
     }
     if (index < 0 || index >= array->length) {
@@ -515,6 +541,57 @@ bool pcy_rt_map_has(const pcy_map *map, const pcy_string *key) {
     }
     const pcy_string *checked = pcy_rt_string_value(key);
     return pcy_rt_map_find(map, checked, pcy_rt_string_hash(checked)) >= 0;
+}
+
+bool pcy_rt_map_remove(pcy_map *map, const pcy_string *key) {
+    if (map == NULL) {
+        pcy_rt_fail("remove on a null map reference");
+    }
+    const pcy_string *checked = pcy_rt_string_value(key);
+    int64_t removed = pcy_rt_map_find(map, checked, pcy_rt_string_hash(checked));
+    if (removed < 0) {
+        return false;
+    }
+
+    /* Rebuild the table without the removed entry. Keeping the old arrays in
+     * locals leaves them reachable while the new ones are allocated and filled,
+     * so the collector cannot reclaim keys or pointer values still being
+     * copied. The capacity is unchanged, so the rebuilt table is never fuller
+     * than the old one. */
+    const pcy_string **old_keys = map->keys;
+    uint64_t *old_hashes = map->hashes;
+    void *old_values = map->values;
+    int64_t capacity = map->capacity;
+
+    map->length = 0;
+    map->keys = (const pcy_string **)pcy_rt_alloc((size_t)capacity * sizeof(const pcy_string *));
+    map->hashes = (uint64_t *)pcy_rt_alloc((size_t)capacity * sizeof(uint64_t));
+    map->values = pcy_rt_alloc((size_t)capacity * (size_t)map->value_size);
+
+    for (int64_t index = 0; index < capacity; index++) {
+        if (index == removed || old_keys[index] == NULL) {
+            continue;
+        }
+        pcy_rt_map_place(map, old_keys[index], old_hashes[index],
+                         (const char *)old_values + (size_t)index * (size_t)map->value_size);
+    }
+    return true;
+}
+
+pcy_array *pcy_rt_map_keys(const pcy_map *map) {
+    if (map == NULL) {
+        pcy_rt_fail("map iteration on a null map reference");
+    }
+    pcy_array *keys = pcy_rt_array_new(map->length, (int64_t)sizeof(const pcy_string *));
+    int64_t next = 0;
+    for (int64_t index = 0; index < map->capacity; index++) {
+        if (map->keys[index] == NULL) {
+            continue;
+        }
+        ((const pcy_string **)keys->data)[next] = map->keys[index];
+        next++;
+    }
+    return keys;
 }
 
 int64_t pcy_rt_map_length(const pcy_map *map) {

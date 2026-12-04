@@ -1,0 +1,194 @@
+// purr/lock.pcy - the `purr lock` command and the stable purr.lock format.
+//
+// Resolution reads the local vendor store (vendor/<name>/purr.toml) through
+// resolve.pcy. The lockfile records the root package plus every resolved direct
+// and transitive package, sorted bytewise by name.
+//
+// Fetching, registry metadata, integrity hashes, installation, and build
+// consumption of the lockfile are later slices.
+
+import "manifest.pcy";
+import "resolve.pcy";
+
+fn lock_text(string name, string version, LockedPackage[] packages, int count) -> string {
+    string text = "lock_version = 2\n\n[package]\nname = \"" + name +
+        "\"\nversion = \"" + version + "\"\n";
+    int index = 0;
+    while (index < count) {
+        text += "\n[[package]]\nname = \"" + packages[index].name +
+            "\"\nversion = \"" + packages[index].version + "\"\n";
+        index++;
+    }
+    return text;
+}
+
+fn lock_help_text() -> string {
+    return "Percy lockfile\n" +
+        "\n" +
+        "Usage:\n" +
+        "  purr lock [--check]\n" +
+        "\n" +
+        "Resolves dependencies from vendor/<name>/purr.toml and writes purr.lock,\n" +
+        "or with --check verifies it without writing and exits 1 when stale.\n" +
+        "\n" +
+        "Options:\n" +
+        "  --check     Check only; do not write\n" +
+        "  -h, --help  Show this help";
+}
+
+fn lock_out_of_date() {
+    eprint("purr lock: purr.lock is out of date");
+    exit(1);
+}
+
+// resolve_project_lock is the shared lock computation used by `purr lock` and
+// by project builds. It returns the generated lock text.
+public union ProjectLockResult {
+    Ok { string text; int package_count; }
+    Failed { string message; }
+}
+
+public fn resolve_project_lock(string manifest) -> ProjectLockResult {
+    string name = "";
+    string version = "";
+    Dependency[] dependencies = new Dependency[0];
+    int dependency_count = 0;
+    match (parse_full_manifest(manifest)) {
+        Failed(message) {
+            return ProjectLockResult.Failed { message = message };
+        }
+        Ok(parsed_name, parsed_version, parsed_dependencies, parsed_count) {
+            name = parsed_name;
+            version = parsed_version;
+            dependencies = parsed_dependencies;
+            dependency_count = parsed_count;
+        }
+    }
+
+    LockedPackage[] packages = new LockedPackage[0];
+    int package_count = 0;
+    match (resolve_packages("vendor", dependencies, dependency_count)) {
+        Failed(message) {
+            return ProjectLockResult.Failed { message = message };
+        }
+        Ok(resolved_packages, resolved_count) {
+            packages = resolved_packages;
+            package_count = resolved_count;
+        }
+    }
+    return ProjectLockResult.Ok {
+        text = lock_text(name, version, packages, package_count),
+        package_count = package_count
+    };
+}
+
+// verify_project_lock enforces the lockfile precondition for a project build:
+// a manifest with dependencies must have an up-to-date purr.lock, and every
+// resolved package must still be present in vendor. An empty dependency set
+// needs no lockfile. It returns the empty string on success.
+public fn verify_project_lock(string manifest) -> string {
+    string expected = "";
+    int package_count = 0;
+    match (resolve_project_lock(manifest)) {
+        Failed(message) {
+            return message;
+        }
+        Ok(text, resolved_count) {
+            expected = text;
+            package_count = resolved_count;
+        }
+    }
+    if (package_count == 0) {
+        return "";
+    }
+
+    match (try_read_file("purr.lock")) {
+        Failed(message) {
+            return "purr.lock is missing; run purr lock";
+        }
+        Ok(locked) {
+            if (locked != expected) {
+                return "purr.lock is out of date; run purr lock";
+            }
+        }
+    }
+    return "";
+}
+
+public fn run_lock_command() {
+    string[] arguments = argv();
+    int count = length(arguments);
+    bool want_help = false;
+    bool check = false;
+    bool bad = false;
+    int index = 2;
+    while (index < count) {
+        string argument = arguments[index];
+        if (argument == "-h" || argument == "--help") {
+            want_help = true;
+        } else if (argument == "--check") {
+            check = true;
+        } else {
+            bad = true;
+        }
+        index++;
+    }
+
+    if (want_help) {
+        print(lock_help_text());
+        exit(0);
+    }
+    if (bad) {
+        eprint("usage: purr lock [--check]");
+        exit(2);
+    }
+
+    string manifest = "";
+    match (try_read_file("purr.toml")) {
+        Failed(message) {
+            eprint("purr lock: " + message);
+            exit(1);
+        }
+        Ok(text) {
+            manifest = text;
+        }
+    }
+
+    string generated = "";
+    int package_count = 0;
+    match (resolve_project_lock(manifest)) {
+        Failed(message) {
+            eprint("purr lock: " + message);
+            exit(1);
+        }
+        Ok(text, resolved_count) {
+            generated = text;
+            package_count = resolved_count;
+        }
+    }
+
+    if (check) {
+        match (try_read_file("purr.lock")) {
+            Failed(message) {
+                lock_out_of_date();
+            }
+            Ok(existing) {
+                if (existing != generated) {
+                    lock_out_of_date();
+                }
+            }
+        }
+        exit(0);
+    }
+
+    match (try_write_file("purr.lock", generated)) {
+        Ok {
+            print("locked", package_count, "packages");
+            exit(0);
+        }
+        Failed(message) {
+            eprint("purr lock: " + message);
+            exit(1);
+        }
+    }
+}

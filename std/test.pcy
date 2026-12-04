@@ -1,0 +1,51 @@
+// std/test.pcy - minimal assertions for Percy test programs.
+//
+// A test is an ordinary Percy program in a project's tests/ directory. It
+// passes when it exits with status 0 and fails when it calls one of these
+// helpers, which writes the diagnostic to standard error and exits with
+// status 1. `purr test` compiles and runs each test program and aggregates the
+// statuses.
+//
+// This module is part of the standard library and is licensed MIT, because it
+// is compiled into user programs.
+
+// fail reports a test failure and terminates with status 1.
+public fn fail(string message) {
+    eprint("assertion failed: " + message);
+    exit(1);
+}
+
+// assert requires condition to be true.
+public fn assert(bool condition, string message) {
+    if (!condition) {
+        fail(message);
+    }
+}
+
+// assert_equal_int requires actual to equal expected.
+public fn assert_equal_int(int actual, int expected, string message) {
+    if (actual != expected) {
+        eprint("assertion failed: " + message);
+        eprint("  expected:", expected, "actual:", actual);
+        exit(1);
+    }
+}
+
+// assert_equal_string requires actual to equal expected by content.
+public fn assert_equal_string(string actual, string expected, string message) {
+    if (actual != expected) {
+        eprint("assertion failed: " + message);
+        eprint("  expected: " + expected);
+        eprint("  actual:   " + actual);
+        exit(1);
+    }
+}
+
+// assert_equal_bool requires actual to equal expected.
+public fn assert_equal_bool(bool actual, bool expected, string message) {
+    if (actual != expected) {
+        eprint("assertion failed: " + message);
+        eprint("  expected:", expected, "actual:", actual);
+        exit(1);
+    }
+}

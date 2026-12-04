@@ -84,6 +84,10 @@ struct Parser {
     // are unique within one parsed module; id 0 means "not built by the parser".
     int next_expression_id;
     int next_type_ref_id;
+
+    // next_for_each_id numbers the hidden locals a for-in statement lowers to,
+    // so each desugared loop has unique names within its function.
+    int next_for_each_id;
 }
 
 // --- Value extraction from result unions -------------------------------------
@@ -465,7 +469,8 @@ public fn parse(Token[] tokens, int count) -> ParseResult {
         position = 0,
         eof = eof_token(tokens, count),
         next_expression_id = 1,
-        next_type_ref_id = 1
+        next_type_ref_id = 1,
+        next_for_each_id = 1
     };
     return parse_program(parser);
 }
@@ -1190,6 +1195,225 @@ fn parse_while(Parser parser) -> StmtResult {
     };
 }
 
+// starts_for_each reports whether the upcoming loop header is a for-in header,
+// "for (ElementType name in collection)", rather than a C-style header.
+fn starts_for_each(Parser parser) -> bool {
+    if (!is_type_keyword(peek_kind(parser)) && peek_kind(parser) != TokenKind.Ident) {
+        return false;
+    }
+    int offset = 1;
+    while (peek_at_kind(parser, offset) == TokenKind.LBracket &&
+           peek_at_kind(parser, offset + 1) == TokenKind.RBracket) {
+        offset += 2;
+    }
+    return peek_at_kind(parser, offset) == TokenKind.Ident &&
+        peek_at_kind(parser, offset + 1) == TokenKind.In;
+}
+
+// suffix_text renders a positive counter as decimal text without importing the
+// standard library into the parser.
+fn suffix_text(int value) -> string {
+    if (value == 0) {
+        return "0";
+    }
+    string digits = "";
+    int remaining = value;
+    while (remaining > 0) {
+        int digit = remaining % 10;
+        digits = substring("0123456789", digit, digit + 1) + digits;
+        remaining = remaining / 10;
+    }
+    return digits;
+}
+
+// synthetic_token builds a token at the position of an existing token.
+fn synthetic_token(TokenKind kind, string text, Token at) -> Token {
+    return Token { kind = kind, text = text, line = at.line, column = at.column };
+}
+
+// parse_for_each parses "for (ElementType name in collection) { ... }" and
+// lowers it to an ordinary C-style loop over a hidden array temporary:
+//
+//     {
+//         ElementType[] __pcy_for_iter_N = collection;
+//         for (int __pcy_for_index_N = 0;
+//              __pcy_for_index_N < $array_length(__pcy_for_iter_N);
+//              __pcy_for_index_N++) {
+//             ElementType name = __pcy_for_iter_N[__pcy_for_index_N];
+//             ... body ...
+//         }
+//     }
+//
+// The collection is evaluated once, and break/continue keep their ordinary
+// meaning because the lowered loop is an ordinary for. $array_length is a
+// compiler-only builtin alias, so a user-declared `length` cannot change the
+// loop's bound.
+fn parse_for_each(Parser parser, Token keyword) -> StmtResult {
+    TypeResult element_result = parse_type(parser);
+    if (!type_ok(element_result)) {
+        return StmtResult.Failed { error = type_error(element_result) };
+    }
+    TypeRef element_type = type_value(parser, element_result);
+
+    TokenResult name_result = expect_token(parser, TokenKind.Ident, "a loop variable name", "after the element type");
+    if (!token_ok(name_result)) {
+        return StmtResult.Failed { error = token_error(name_result) };
+    }
+    Token name = token_value(parser, name_result);
+
+    TokenResult in_result = expect_token(parser, TokenKind.In, "'in'", "after the loop variable");
+    if (!token_ok(in_result)) {
+        return StmtResult.Failed { error = token_error(in_result) };
+    }
+
+    ExprResult collection_result = parse_expression(parser);
+    if (!expression_ok(collection_result)) {
+        return StmtResult.Failed { error = expression_error(collection_result) };
+    }
+    Expr collection = expression_value(parser, collection_result);
+
+    TokenResult close = expect_token(parser, TokenKind.RParen, "')'", "after the for-in collection");
+    if (!token_ok(close)) {
+        return StmtResult.Failed { error = token_error(close) };
+    }
+
+    StmtResult body_result = parse_block(parser);
+    if (!statement_ok(body_result)) {
+        return body_result;
+    }
+
+    string suffix = suffix_text(parser.next_for_each_id);
+    parser.next_for_each_id = parser.next_for_each_id + 1;
+    Token iter_token = synthetic_token(TokenKind.Ident, "__pcy_for_iter_" + suffix, keyword);
+    Token index_token = synthetic_token(TokenKind.Ident, "__pcy_for_index_" + suffix, keyword);
+
+    TypeRef array_type = TypeRef.Array {
+        node_id = new_type_ref_id(parser),
+        element = element_type
+    };
+    TypeRef int_type = TypeRef.Named {
+        node_id = new_type_ref_id(parser),
+        name = synthetic_token(TokenKind.TypeInt, "int", keyword)
+    };
+
+    Expr iter_callee = Expr.Identifier {
+        node_id = new_expression_id(parser),
+        token = synthetic_token(TokenKind.Ident, "$iter_items", keyword)
+    };
+    Expr[] iter_arguments = new Expr[1];
+    iter_arguments[0] = collection;
+    Expr iter_items = Expr.Call {
+        node_id = new_expression_id(parser),
+        open_paren = keyword,
+        callee = iter_callee,
+        arguments = iter_arguments,
+        argument_count = 1
+    };
+    OptionalExpr temporary_initializer = OptionalExpr.Present { expression = iter_items };
+    Stmt temporary = Stmt.VarDecl {
+        type = array_type,
+        name = iter_token,
+        initializer = temporary_initializer
+    };
+    Expr zero = Expr.Integer {
+        node_id = new_expression_id(parser),
+        token = synthetic_token(TokenKind.Int, "0", keyword)
+    };
+    Stmt index_declaration = Stmt.VarDecl {
+        type = int_type,
+        name = index_token,
+        initializer = OptionalExpr.Present { expression = zero }
+    };
+
+    Expr iter_for_length = Expr.Identifier { node_id = new_expression_id(parser), token = iter_token };
+    Expr[] length_arguments = new Expr[1];
+    length_arguments[0] = iter_for_length;
+    Expr length_callee = Expr.Identifier {
+        node_id = new_expression_id(parser),
+        token = synthetic_token(TokenKind.Ident, "$array_length", keyword)
+    };
+    Expr length_call = Expr.Call {
+        node_id = new_expression_id(parser),
+        open_paren = keyword,
+        callee = length_callee,
+        arguments = length_arguments,
+        argument_count = 1
+    };
+    Expr index_for_condition = Expr.Identifier { node_id = new_expression_id(parser), token = index_token };
+    Expr condition = Expr.Binary {
+        node_id = new_expression_id(parser),
+        operator = synthetic_token(TokenKind.Lt, "<", keyword),
+        left = index_for_condition,
+        right = length_call
+    };
+
+    Expr index_for_increment = Expr.Identifier { node_id = new_expression_id(parser), token = index_token };
+    Expr increment = Expr.Unary {
+        node_id = new_expression_id(parser),
+        operator = synthetic_token(TokenKind.Inc, "++", keyword),
+        operand = index_for_increment,
+        postfix = true
+    };
+
+    Expr iter_for_index = Expr.Identifier { node_id = new_expression_id(parser), token = iter_token };
+    Expr index_for_index = Expr.Identifier { node_id = new_expression_id(parser), token = index_token };
+    Expr element_value = Expr.Index {
+        node_id = new_expression_id(parser),
+        bracket = keyword,
+        target = iter_for_index,
+        index = index_for_index
+    };
+    Stmt value_declaration = Stmt.VarDecl {
+        type = element_type,
+        name = name,
+        initializer = OptionalExpr.Present { expression = element_value }
+    };
+
+    Stmt body_statement = statement_value(parser, body_result);
+    match (body_statement) {
+        Block(open_brace, statements, statement_count) {
+            Stmt[] grown = new Stmt[statement_count + 1];
+            grown[0] = value_declaration;
+            int index = 0;
+            while (index < statement_count) {
+                grown[index + 1] = statements[index];
+                index++;
+            }
+            Stmt loop = Stmt.For {
+                at = keyword,
+                initializer = OptionalStmt.Present { statement = index_declaration },
+                condition = OptionalExpr.Present { expression = condition },
+                increment = OptionalExpr.Present { expression = increment },
+                body = Stmt.Block {
+                    open_brace = open_brace,
+                    statements = grown,
+                    statement_count = statement_count + 1
+                }
+            };
+            Stmt[] outer = new Stmt[2];
+            outer[0] = temporary;
+            outer[1] = loop;
+            return StmtResult.Ok {
+                statement = Stmt.Block {
+                    open_brace = keyword,
+                    statements = outer,
+                    statement_count = 2
+                }
+            };
+        }
+        VarDecl(type_ref, token, initializer) { return StmtResult.Failed { error = error_at(keyword, "malformed for-in body") }; }
+        Expression(expression) { return StmtResult.Failed { error = error_at(keyword, "malformed for-in body") }; }
+        If(at, condition, then_branch, else_branch) { return StmtResult.Failed { error = error_at(keyword, "malformed for-in body") }; }
+        While(at, condition, body) { return StmtResult.Failed { error = error_at(keyword, "malformed for-in body") }; }
+        For(at, initializer, condition, increment, body) { return StmtResult.Failed { error = error_at(keyword, "malformed for-in body") }; }
+        Break(at) { return StmtResult.Failed { error = error_at(keyword, "malformed for-in body") }; }
+        Continue(at) { return StmtResult.Failed { error = error_at(keyword, "malformed for-in body") }; }
+        Return(at, value) { return StmtResult.Failed { error = error_at(keyword, "malformed for-in body") }; }
+        Match(at, scrutinee, arms, arm_count) { return StmtResult.Failed { error = error_at(keyword, "malformed for-in body") }; }
+    }
+}
+
+
 // parse_for parses a C-style for loop. Each of the three header clauses may be
 // empty.
 fn parse_for(Parser parser) -> StmtResult {
@@ -1198,6 +1422,10 @@ fn parse_for(Parser parser) -> StmtResult {
     TokenResult open = expect_token(parser, TokenKind.LParen, "'('", "after 'for'");
     if (!token_ok(open)) {
         return StmtResult.Failed { error = token_error(open) };
+    }
+
+    if (starts_for_each(parser)) {
+        return parse_for_each(parser, keyword);
     }
 
     OptionalStmt initializer = OptionalStmt.Absent;
@@ -1562,19 +1790,47 @@ fn parse_postfix(Parser parser) -> ExprResult {
             };
         } else if (token.kind == TokenKind.LBracket) {
             advance(parser); // '['
+            Expr target = expression;
             ExprResult index_result = parse_expression(parser);
             if (!expression_ok(index_result)) {
                 return index_result;
             }
-            TokenResult close = expect_token(parser, TokenKind.RBracket, "']'", "after the index expression");
-            if (!token_ok(close)) {
-                return ExprResult.Failed { error = token_error(close) };
+            if (peek_kind(parser) == TokenKind.DotDot) {
+                advance(parser); // '..'
+                ExprResult end_result = parse_expression(parser);
+                if (!expression_ok(end_result)) {
+                    return end_result;
+                }
+                TokenResult close = expect_token(parser, TokenKind.RBracket, "']'", "after the slice range");
+                if (!token_ok(close)) {
+                    return ExprResult.Failed { error = token_error(close) };
+                }
+                Expr callee = Expr.Identifier {
+                    node_id = new_expression_id(parser),
+                    token = synthetic_token(TokenKind.Ident, "$array_slice", token)
+                };
+                Expr[] arguments = new Expr[3];
+                arguments[0] = target;
+                arguments[1] = expression_value(parser, index_result);
+                arguments[2] = expression_value(parser, end_result);
+                expression = Expr.Call {
+                    node_id = new_expression_id(parser),
+                    open_paren = token,
+                    callee = callee,
+                    arguments = arguments,
+                    argument_count = 3
+                };
+            } else {
+                TokenResult close = expect_token(parser, TokenKind.RBracket, "']'", "after the index expression");
+                if (!token_ok(close)) {
+                    return ExprResult.Failed { error = token_error(close) };
+                }
+                expression = Expr.Index { node_id = new_expression_id(parser),
+                    bracket = token,
+                    target = target,
+                    index = expression_value(parser, index_result)
+                };
             }
-            expression = Expr.Index { node_id = new_expression_id(parser),
-                bracket = token,
-                target = expression,
-                index = expression_value(parser, index_result)
-            };
         } else if (token.kind == TokenKind.Inc || token.kind == TokenKind.Dec) {
             advance(parser);
             expression = Expr.Unary { node_id = new_expression_id(parser), operator = token, operand = expression, postfix = true };
@@ -1620,8 +1876,42 @@ fn parse_arguments(Parser parser) -> ExpressionListResult {
     return ExpressionListResult.Ok { expressions = arguments, count = count };
 }
 
-// parse_primary parses a literal, identifier, struct or variant literal, array
-// or map creation, or parenthesized expression.
+// parse_array_literal_elements parses the comma-separated values of an array
+// literal up to and including the closing brace. An empty literal has no
+// values, and a trailing comma is rejected like an argument list.
+fn parse_array_literal_elements(Parser parser) -> ExpressionListResult {
+    Expr[] elements = new Expr[list_capacity(parser)];
+    int count = 0;
+
+    if (peek_kind(parser) == TokenKind.RBrace) {
+        advance(parser); // '}'
+        return ExpressionListResult.Ok { expressions = elements, count = count };
+    }
+
+    bool parsing = true;
+    while (parsing) {
+        ExprResult element_result = parse_expression(parser);
+        if (!expression_ok(element_result)) {
+            return ExpressionListResult.Failed { error = expression_error(element_result) };
+        }
+        elements[count] = expression_value(parser, element_result);
+        count++;
+
+        if (peek_kind(parser) != TokenKind.Comma) {
+            parsing = false;
+        } else {
+            advance(parser); // ','
+        }
+    }
+
+    TokenResult close = expect_token(parser, TokenKind.RBrace, "'}'", "after the array literal");
+    if (!token_ok(close)) {
+        return ExpressionListResult.Failed { error = token_error(close) };
+    }
+    return ExpressionListResult.Ok { expressions = elements, count = count };
+}
+
+
 fn parse_primary(Parser parser) -> ExprResult {
     Token token = peek(parser);
 
@@ -1694,6 +1984,46 @@ fn parse_new(Parser parser) -> ExprResult {
     }
     TypeRef element = type_value(parser, element_result);
 
+    if (peek_kind(parser) == TokenKind.LBrace) {
+        match (element) {
+            Array(array_node, inner_element) {
+                advance(parser); // '{'
+                ExpressionListResult elements_result = parse_array_literal_elements(parser);
+                match (elements_result) {
+                    Failed(error) {
+                        return ExprResult.Failed { error = error };
+                    }
+                    Ok(elements, element_count) {
+                        Expr zero = Expr.Integer {
+                            node_id = new_expression_id(parser),
+                            token = synthetic_token(TokenKind.Int, "0", keyword)
+                        };
+                        return ExprResult.Ok {
+                            expression = Expr.NewArray { node_id = new_expression_id(parser),
+                                at = keyword,
+                                element = inner_element,
+                                length = zero,
+                                elements = elements,
+                                element_count = element_count,
+                                literal = true
+                            }
+                        };
+                    }
+                }
+            }
+            Named(named_node, name) {
+                return ExprResult.Failed {
+                    error = error_at(peek(parser), "an array literal needs an array element type such as int[]")
+                };
+            }
+            Map(map_node, map_keyword, key, value) {
+                return ExprResult.Failed {
+                    error = error_at(peek(parser), "an array literal needs an array element type such as int[]")
+                };
+            }
+        }
+    }
+
     TokenResult open = expect_token(parser, TokenKind.LBracket, "'['", "after the array element type");
     if (!token_ok(open)) {
         return ExprResult.Failed { error = token_error(open) };
@@ -1713,7 +2043,10 @@ fn parse_new(Parser parser) -> ExprResult {
         expression = Expr.NewArray { node_id = new_expression_id(parser),
             at = keyword,
             element = element,
-            length = expression_value(parser, length_result)
+            length = expression_value(parser, length_result),
+            elements = new Expr[0],
+            element_count = 0,
+            literal = false
         }
     };
 }

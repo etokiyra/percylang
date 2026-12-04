@@ -1,0 +1,453 @@
+// purr/fetch.pcy - `purr fetch` from a local registry into the package cache.
+//
+// The registry is the directory named by PERCY_REGISTRY, or `registry` when the
+// variable is unset or empty. It uses the versioned package layout:
+// <registry>/<name>/<version>/purr.toml plus the package files and CHECKSUM.
+// Fetch resolves the project's ranges against that index, verifies each
+// selected package, and copies it into the local source store
+// (PERCY_PACKAGE_SOURCE, default packages/<name>/<version>). `purr install`
+// then verifies and copies the cached packages into vendor/.
+//
+// Fetching is local and offline in this slice; a network transport and a
+// published registry are later work.
+
+import "bundle.pcy";
+import "install.pcy";
+import "manifest.pcy";
+import "resolve.pcy";
+import "std/http.pcy";
+
+fn registry_root() -> string {
+    match (try_getenv("PERCY_REGISTRY")) {
+        Set(value) {
+            if (value != "") {
+                return value;
+            }
+        }
+        Unset {
+        }
+    }
+    return "registry";
+}
+
+fn fetch_trimmed(string text) -> string {
+    int start = 0;
+    int end = length(text);
+    while (start < end && (text[start] == 32 || text[start] == 9 ||
+        text[start] == 10 || text[start] == 13)) {
+        start++;
+    }
+    while (end > start && (text[end - 1] == 32 || text[end - 1] == 9 ||
+        text[end - 1] == 10 || text[end - 1] == 13)) {
+        end--;
+    }
+    return substring(text, start, end);
+}
+
+fn fetch_checksum_file(string target, string digest, bool check_only) -> string {
+    string path = target + "/CHECKSUM";
+    match (try_read_file(path)) {
+        Ok(text) {
+            if (fetch_trimmed(text) == digest) {
+                return "";
+            }
+        }
+        Failed(message) {
+        }
+    }
+    if (check_only) {
+        return "error: cached " + target + " has no matching CHECKSUM";
+    }
+    match (try_write_file(path, digest + "\n")) {
+        Ok {
+            return "";
+        }
+        Failed(message) {
+            return "error: " + message;
+        }
+    }
+}
+
+fn fetch_package(string registry_path, string name, string version, string local_source, bool check_only) -> string {
+    string target = local_source + "/" + name + "/" + version;
+    string digest = "";
+    match (package_checksum(registry_path)) {
+        Failed(message) {
+            return "error: package " + name + ": " + message;
+        }
+        Ok(value) {
+            digest = value;
+        }
+    }
+    string expected = "";
+    match (expected_checksum(registry_path, name)) {
+        Failed(message) {
+            return "error: " + message;
+        }
+        Ok(value) {
+            expected = value;
+        }
+    }
+    if (digest != expected) {
+        return "error: package " + name + " " + version + " checksum mismatch: expected " +
+            expected + ", computed " + digest;
+    }
+
+    if (path_exists(target)) {
+        bool matches = false;
+        match (package_checksum(target)) {
+            Failed(message) {
+                return "error: cached " + target + ": " + message;
+            }
+            Ok(existing) {
+                matches = existing == digest;
+            }
+        }
+        if (matches) {
+            string checksum_error = fetch_checksum_file(target, digest, check_only);
+            if (checksum_error != "") {
+                return checksum_error;
+            }
+            return "0";
+        }
+        if (check_only) {
+            return "error: cached " + target + " has different contents";
+        }
+        string removed = remove_tree(target);
+        if (removed != "") {
+            return "error: could not replace " + target + ": " + removed;
+        }
+    } else if (check_only) {
+        return "error: package " + name + " " + version + " is not cached";
+    }
+
+    string parent_error = ensure_directory(local_source);
+    if (parent_error != "") {
+        return "error: " + parent_error;
+    }
+    parent_error = ensure_directory(local_source + "/" + name);
+    if (parent_error != "") {
+        return "error: " + parent_error;
+    }
+    string copy_error = copy_tree(registry_path, target, "");
+    if (copy_error != "") {
+        string cleanup = remove_tree(target);
+        if (cleanup != "") {
+            copy_error += "; cleanup failed: " + cleanup;
+        }
+        return "error: package " + name + " " + version + ": " + copy_error;
+    }
+    string checksum_error = fetch_checksum_file(target, digest, false);
+    if (checksum_error != "") {
+        remove_tree(target);
+        return checksum_error;
+    }
+    return "1";
+}
+
+fn bundle_checksum_value(BundleFile[] files, int count) -> string {
+    int index = 0;
+    while (index < count) {
+        if (files[index].path == "CHECKSUM") {
+            return fetch_trimmed(files[index].data);
+        }
+        index++;
+    }
+    return "";
+}
+
+fn fetch_http_package(string registry, string name, string version, string local_source, bool check_only) -> string {
+    string url = registry + "/package/" + name + "/" + version;
+    match (http_get(url)) {
+        Failed(message) {
+            return "error: " + message;
+        }
+        Ok(status, text) {
+            if (status != 200) {
+                return "error: package " + name + " " + version + " returned HTTP " + fetch_number(status);
+            }
+            BundleResult parsed = parse_bundle(text);
+            string declared = "";
+            match (parsed) {
+                Failed(message) {
+                    return "error: package " + name + " " + version + ": " + message;
+                }
+                Ok(bundle_name, bundle_version, ignored, files, count) {
+                    if (bundle_name != name || bundle_version != version) {
+                        return "error: package " + name + " " + version + " bundle declares " +
+                            bundle_name + " " + bundle_version;
+                    }
+                    declared = bundle_checksum_value(files, count);
+                }
+            }
+            if (declared == "") {
+                return "error: package " + name + " " + version + " bundle has no CHECKSUM";
+            }
+            string target = local_source + "/" + name + "/" + version;
+            if (check_only) {
+                if (!path_exists(target)) {
+                    return "error: package " + name + " " + version + " is not cached";
+                }
+                match (package_checksum(target)) {
+                    Failed(message) {
+                        return "error: cached " + target + ": " + message;
+                    }
+                    Ok(actual) {
+                        if (actual != declared) {
+                            return "error: cached " + target + " has different contents";
+                        }
+                    }
+                }
+                return "0";
+            }
+
+            if (path_exists(target)) {
+                string removed = remove_tree(target);
+                if (removed != "") {
+                    return "error: could not replace " + target + ": " + removed;
+                }
+            }
+            string created = ensure_directory(local_source);
+            if (created == "") {
+                created = ensure_directory(local_source + "/" + name);
+            }
+            if (created != "") {
+                return "error: " + created;
+            }
+            string extracted = extract_bundle(parsed, target);
+            if (extracted == "") {
+                remove_tree(target);
+                return "error: package " + name + " " + version + " could not be extracted";
+            }
+            // extract_bundle returns "<name> <version>" on success and a message
+            // on failure; compare it with the requested identity.
+            if (extracted != name + " " + version) {
+                remove_tree(target);
+                return "error: package " + name + " " + version + ": " + extracted;
+            }
+            match (package_checksum(target)) {
+                Failed(message) {
+                    remove_tree(target);
+                    return "error: installed " + target + ": " + message;
+                }
+                Ok(actual) {
+                    if (actual != declared) {
+                        remove_tree(target);
+                        return "error: package " + name + " " + version +
+                            " checksum mismatch after extraction";
+                    }
+                }
+            }
+            return "1";
+        }
+    }
+}
+
+fn fetch_number(int value) -> string {
+    if (value == 0) {
+        return "0";
+    }
+    string result = "";
+    int remaining = value;
+    while (remaining > 0) {
+        int digit = remaining % 10;
+        result = substring("0123456789", digit, digit + 1) + result;
+        remaining = remaining / 10;
+    }
+    return result;
+}
+
+// fetch_http mirrors the registry index into the local package cache. The
+// index is a text list of "name version" lines; each package is fetched as a
+// text bundle and verified against its bundled CHECKSUM.
+fn fetch_http(string registry, string local_source, bool check_only) -> string {
+    match (http_get(registry + "/index")) {
+        Failed(message) {
+            return "error: " + message;
+        }
+        Ok(status, index_text) {
+            if (status != 200) {
+                return "error: registry index returned HTTP " + fetch_number(status);
+            }
+            int fetched = 0;
+            int start = 0;
+            while (start <= length(index_text)) {
+                int end = start;
+                while (end < length(index_text) && index_text[end] != 10) {
+                    end++;
+                }
+                string line = fetch_trimmed(substring(index_text, start, end));
+                if (line != "" && line[0] != 35) {
+                    int space = -1;
+                    int index = 0;
+                    while (index < length(line)) {
+                        if (line[index] == 32 && space < 0) {
+                            space = index;
+                        }
+                        index++;
+                    }
+                    if (space > 0) {
+                        string name = substring(line, 0, space);
+                        string version = fetch_trimmed(substring(line, space + 1, length(line)));
+                        if (version != "") {
+                            string result = fetch_http_package(registry, name, version, local_source, check_only);
+                            if (result == "1") {
+                                fetched++;
+                            } else if (result != "0") {
+                                return result;
+                            }
+                        }
+                    }
+                }
+                if (end >= length(index_text)) {
+                    break;
+                }
+                start = end + 1;
+            }
+            if (check_only) {
+                return "check";
+            }
+            return "fetched " + fetch_number(fetched) + " packages";
+        }
+    }
+}
+
+fn fetch_starts_with(string value, string prefix) -> bool {
+    if (length(prefix) > length(value)) {
+        return false;
+    }
+    return substring(value, 0, length(prefix)) == prefix;
+}
+
+fn fetch_help_text() -> string {    return "Percy registry fetch\n" +
+        "\n" +
+        "Usage:\n" +
+        "  purr fetch [--check]\n" +
+        "\n" +
+        "Resolves ranges against PERCY_REGISTRY (default registry/), verifies\n" +
+        "selected packages, and copies them into PERCY_PACKAGE_SOURCE (default\n" +
+        "packages/). With --check nothing is written.\n" +
+        "\n" +
+        "Options:\n" +
+        "  --check     Verify the cache only; do not write\n" +
+        "  -h, --help  Show this help";
+}
+
+public fn run_fetch_command() {
+    string[] arguments = argv();
+    int count = length(arguments);
+    bool want_help = false;
+    bool check_only = false;
+    bool bad = false;
+    int index = 2;
+    while (index < count) {
+        string argument = arguments[index];
+        if (argument == "-h" || argument == "--help") {
+            want_help = true;
+        } else if (argument == "--check") {
+            check_only = true;
+        } else {
+            bad = true;
+        }
+        index++;
+    }
+
+    if (want_help) {
+        print(fetch_help_text());
+        exit(0);
+    }
+    if (bad) {
+        eprint("usage: purr fetch [--check]");
+        exit(2);
+    }
+
+    string manifest = "";
+    match (try_read_file("purr.toml")) {
+        Failed(message) {
+            eprint("purr fetch: " + message);
+            exit(1);
+        }
+        Ok(text) {
+            manifest = text;
+        }
+    }
+
+    Dependency[] dependencies = new Dependency[0];
+    int dependency_count = 0;
+    match (parse_full_manifest(manifest)) {
+        Failed(message) {
+            eprint("purr fetch: " + message);
+            exit(1);
+        }
+        Ok(name, version, parsed_dependencies, parsed_count) {
+            dependencies = parsed_dependencies;
+            dependency_count = parsed_count;
+        }
+    }
+
+    string registry = registry_root();
+    if (fetch_starts_with(registry, "https://")) {
+        eprint("purr fetch: HTTPS registry transport is not implemented");
+        exit(1);
+    }
+    if (fetch_starts_with(registry, "http://")) {
+        if (length(registry) > 1 && registry[length(registry) - 1] == 47) {
+            registry = substring(registry, 0, length(registry) - 1);
+        }
+        string local_source = source_root();
+        string result = fetch_http(registry, local_source, check_only);
+        if (fetch_starts_with(result, "error:")) {
+            eprint("purr fetch: " + substring(result, 7, length(result)));
+            exit(1);
+        }
+        if (check_only) {
+            exit(0);
+        }
+        print(result);
+        exit(0);
+    }
+    string registry_error = source_directory_ok(registry);
+    if (registry_error != "") {
+        eprint("purr fetch: registry: " + registry_error);
+        exit(1);
+    }
+
+    LockedPackage[] packages = new LockedPackage[0];
+    int package_count = 0;
+    match (resolve_packages(registry, dependencies, dependency_count)) {
+        Failed(message) {
+            eprint("purr fetch: " + message);
+            exit(1);
+        }
+        Ok(resolved, resolved_count) {
+            packages = resolved;
+            package_count = resolved_count;
+        }
+    }
+
+    string local_source = source_root();
+    int fetched = 0;
+    int package_index = 0;
+    while (package_index < package_count) {
+        string result = fetch_package(packages[package_index].path,
+            packages[package_index].name, packages[package_index].version,
+            local_source, check_only);
+        if (result == "1") {
+            fetched++;
+        } else if (result != "0") {
+            eprint("purr fetch: " + result);
+            exit(1);
+        }
+        package_index++;
+    }
+
+    if (check_only) {
+        exit(0);
+    }
+    if (fetched == 0) {
+        print("up to date");
+    } else {
+        print("fetched", fetched, "packages");
+    }
+    exit(0);
+}

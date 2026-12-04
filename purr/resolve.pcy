@@ -1,0 +1,634 @@
+// purr/resolve.pcy - offline dependency resolution with version ranges.
+//
+// A package root stores packages either as <root>/<name>/purr.toml (a single
+// version, used by vendor) or as <root>/<name>/<version>/purr.toml (a source
+// store with several versions). Resolution selects the highest available
+// version satisfying every range discovered for that package, then repeats the
+// traversal until the selection is stable.
+//
+// Ranges are exact versions, ^ caret, ~ tilde, =, >, >=, <, <=, or "*", with
+// space-separated comparators ANDed together. A package reached by several
+// paths must share one version; cycles are rejected with the path.
+
+import "manifest.pcy";
+
+public struct LockedPackage {
+    string name;
+    string version;
+    string path;
+}
+
+public union ResolutionResult {
+    Ok { LockedPackage[] packages; int count; }
+    Failed { string message; }
+}
+
+struct Semver {
+    int major;
+    int minor;
+    int patch;
+}
+
+struct VersionComparator {
+    int op;
+    Semver version;
+}
+
+struct VersionRange {
+    bool any;
+    VersionComparator[] parts;
+    int count;
+}
+
+struct Requirement {
+    string name;
+    VersionRange range;
+}
+
+struct Candidate {
+    string version;
+    string path;
+    Semver parsed;
+}
+
+struct Resolver {
+    string root;
+    map[string]string choices;
+    map[string]string choice_paths;
+    Requirement[] requirements;
+    int requirement_count;
+    map[string]string processed;
+    map[string]bool visiting;
+    string[] stack;
+    int stack_count;
+    bool changed;
+}
+
+// Version comparison ops.
+fn op_exact() -> int { return 0; }
+fn op_caret() -> int { return 1; }
+fn op_tilde() -> int { return 2; }
+fn op_ge() -> int { return 3; }
+fn op_gt() -> int { return 4; }
+fn op_le() -> int { return 5; }
+fn op_lt() -> int { return 6; }
+
+fn lock_less(string left, string right) -> bool {
+    int left_size = length(left);
+    int right_size = length(right);
+    int index = 0;
+    while (index < left_size && index < right_size) {
+        int left_byte = left[index];
+        int right_byte = right[index];
+        if (left_byte != right_byte) {
+            return left_byte < right_byte;
+        }
+        index++;
+    }
+    return left_size < right_size;
+}
+
+fn semver_compare(Semver left, Semver right) -> int {
+    if (left.major != right.major) {
+        if (left.major < right.major) { return -1; }
+        return 1;
+    }
+    if (left.minor != right.minor) {
+        if (left.minor < right.minor) { return -1; }
+        return 1;
+    }
+    if (left.patch != right.patch) {
+        if (left.patch < right.patch) { return -1; }
+        return 1;
+    }
+    return 0;
+}
+
+fn semver_less(Semver left, Semver right) -> bool {
+    return semver_compare(left, right) < 0;
+}
+
+fn parse_semver(string text) -> Semver {
+    Semver value = Semver { major = 0, minor = 0, patch = 0 };
+    int part = 0;
+    int number = 0;
+    int index = 0;
+    while (index <= length(text)) {
+        if (index == length(text) || text[index] == 46) {
+            if (part == 0) {
+                value.major = number;
+            } else if (part == 1) {
+                value.minor = number;
+            } else if (part == 2) {
+                value.patch = number;
+            }
+            part++;
+            number = 0;
+        } else {
+            number = number * 10 + (text[index] - 48);
+        }
+        index++;
+    }
+    return value;
+}
+
+fn comparator(string token) -> VersionComparator {
+    int op = op_exact();
+    string version = token;
+    int first = token[0];
+    if (first == 94) { // ^
+        op = op_caret();
+        version = substring(token, 1, length(token));
+    } else if (first == 126) { // ~
+        op = op_tilde();
+        version = substring(token, 1, length(token));
+    } else if (first == 62) { // >
+        if (length(token) > 1 && token[1] == 61) {
+            op = op_ge();
+            version = substring(token, 2, length(token));
+        } else {
+            op = op_gt();
+            version = substring(token, 1, length(token));
+        }
+    } else if (first == 60) { // <
+        if (length(token) > 1 && token[1] == 61) {
+            op = op_le();
+            version = substring(token, 2, length(token));
+        } else {
+            op = op_lt();
+            version = substring(token, 1, length(token));
+        }
+    } else if (first == 61) { // =
+        version = substring(token, 1, length(token));
+    }
+    return VersionComparator { op = op, version = parse_semver(version) };
+}
+
+fn parse_range(string text) -> VersionRange {
+    if (text == "*") {
+        return VersionRange { any = true, parts = new VersionComparator[0], count = 0 };
+    }
+    VersionComparator[] parts = new VersionComparator[0];
+    int index = 0;
+    while (index < length(text)) {
+        while (index < length(text) && text[index] == 32) {
+            index++;
+        }
+        if (index >= length(text)) {
+            break;
+        }
+        int start = index;
+        while (index < length(text) && text[index] != 32) {
+            index++;
+        }
+        push(parts, comparator(substring(text, start, index)));
+    }
+    return VersionRange { any = false, parts = parts, count = length(parts) };
+}
+
+fn range_allows(VersionRange range, Semver value) -> bool {
+    if (range.any) {
+        return true;
+    }
+    int index = 0;
+    while (index < range.count) {
+        VersionComparator part = range.parts[index];
+        int comparison = semver_compare(value, part.version);
+        if (part.op == op_exact()) {
+            if (comparison != 0) { return false; }
+        } else if (part.op == op_ge()) {
+            if (comparison < 0) { return false; }
+        } else if (part.op == op_gt()) {
+            if (comparison <= 0) { return false; }
+        } else if (part.op == op_le()) {
+            if (comparison > 0) { return false; }
+        } else if (part.op == op_lt()) {
+            if (comparison >= 0) { return false; }
+        } else if (part.op == op_tilde()) {
+            if (value.major != part.version.major || value.minor != part.version.minor ||
+                comparison < 0) {
+                return false;
+            }
+        } else if (part.op == op_caret()) {
+            if (comparison < 0) { return false; }
+            if (part.version.major > 0) {
+                if (value.major != part.version.major) { return false; }
+            } else if (part.version.minor > 0) {
+                if (value.major != 0 || value.minor != part.version.minor) { return false; }
+            } else {
+                if (value.major != 0 || value.minor != 0 || value.patch != part.version.patch) {
+                    return false;
+                }
+            }
+        }
+        index++;
+    }
+    return true;
+}
+
+fn candidate_less(Candidate left, Candidate right) -> bool {
+    return semver_less(left.parsed, right.parsed);
+}
+
+fn sort_candidates(Candidate[] candidates, int count) {
+    int index = 1;
+    while (index < count) {
+        Candidate current = candidates[index];
+        int position = index;
+        while (position > 0 && candidate_less(current, candidates[position - 1])) {
+            candidates[position] = candidates[position - 1];
+            position--;
+        }
+        candidates[position] = current;
+        index++;
+    }
+}
+
+fn reverse_candidates(Candidate[] candidates, int count) -> Candidate[] {
+    Candidate[] reversed = new Candidate[count];
+    int index = 0;
+    while (index < count) {
+        reversed[index] = candidates[count - 1 - index];
+        index++;
+    }
+    return reversed;
+}
+
+// read_package reads a candidate manifest and returns its dependencies.
+union PackageInfoResult {
+    Ok { string name; string version; Dependency[] dependencies; int dependency_count; }
+    Failed { string message; }
+}
+
+fn read_package(string path) -> PackageInfoResult {
+    string source = "";
+    match (try_read_file(path + "/purr.toml")) {
+        Failed(message) {
+            return PackageInfoResult.Failed { message = message };
+        }
+        Ok(text) {
+            source = text;
+        }
+    }
+    match (parse_full_manifest(source)) {
+        Failed(message) {
+            return PackageInfoResult.Failed { message = message };
+        }
+        Ok(name, version, dependencies, dependency_count) {
+            return PackageInfoResult.Ok {
+                name = name,
+                version = version,
+                dependencies = dependencies,
+                dependency_count = dependency_count
+            };
+        }
+    }
+}
+
+fn add_candidate(Candidate[] candidates, int count, Candidate candidate) -> int {
+    int index = 0;
+    while (index < count) {
+        if (candidates[index].version == candidate.version) {
+            return count;
+        }
+        index++;
+    }
+    push(candidates, candidate);
+    return count + 1;
+}
+
+// candidate_list is a separate result for the ordered version list.
+union CandidateListResult {
+    Ok { Candidate[] candidates; int count; }
+    Failed { string message; }
+}
+
+fn available_version_list(string root, string name) -> CandidateListResult {
+    string directory = root + "/" + name;
+    bool directory_exists = false;
+    match (try_file_info(directory)) {
+        Missing {
+            return CandidateListResult.Failed {
+                message = "dependency " + name + " is not available at " + directory
+            };
+        }
+        Failed(message) {
+            return CandidateListResult.Failed {
+                message = "dependency " + name + " is not available at " + directory + ": " + message
+            };
+        }
+        Ok(is_file, is_directory, is_symlink, executable, size) {
+            directory_exists = is_directory;
+        }
+    }
+    if (!directory_exists) {
+        return CandidateListResult.Failed {
+            message = "dependency " + name + " is not available at " + directory
+        };
+    }
+
+    Candidate[] candidates = new Candidate[0];
+    int count = 0;
+    string direct = directory + "/purr.toml";
+    bool direct_exists = false;
+    match (try_file_info(direct)) {
+        Ok(is_file, is_directory, is_symlink, executable, size) {
+            direct_exists = is_file;
+        }
+        Missing {
+        }
+        Failed(message) {
+        }
+    }
+    if (direct_exists) {
+        match (read_package(directory)) {
+            Failed(message) {
+                return CandidateListResult.Failed { message = "dependency " + name + ": " + message };
+            }
+            Ok(package_name, version, dependencies, dependency_count) {
+                if (package_name != name) {
+                    return CandidateListResult.Failed {
+                        message = "dependency " + name + " declares package " + package_name
+                    };
+                }
+                count = add_candidate(candidates, count,
+                    Candidate { version = version, path = directory, parsed = parse_semver(version) });
+            }
+        }
+    } else {
+        match (try_list_directory(directory)) {
+            Failed(message) {
+                return CandidateListResult.Failed {
+                    message = "dependency " + name + " is not available at " + directory + ": " + message
+                };
+            }
+            Ok(entries) {
+                int index = 0;
+                while (index < length(entries)) {
+                    string entry = entries[index];
+                    string candidate_path = directory + "/" + entry;
+                    string manifest_path = candidate_path + "/purr.toml";
+                    bool has_manifest = false;
+                    match (try_file_info(manifest_path)) {
+                        Ok(is_file, is_directory, is_symlink, executable, size) {
+                            has_manifest = is_file;
+                        }
+                        Missing {
+                        }
+                        Failed(message) {
+                        }
+                    }
+                    if (has_manifest) {
+                        match (read_package(candidate_path)) {
+                            Failed(message) {
+                                return CandidateListResult.Failed {
+                                    message = "dependency " + name + " " + entry + ": " + message
+                                };
+                            }
+                            Ok(package_name, version, dependencies, dependency_count) {
+                                if (package_name != name || version != entry) {
+                                    return CandidateListResult.Failed {
+                                        message = "dependency " + name + " " + entry +
+                                            " declares package " + package_name + " " + version
+                                    };
+                                }
+                                count = add_candidate(candidates, count,
+                                    Candidate { version = version, path = candidate_path, parsed = parse_semver(version) });
+                            }
+                        }
+                    }
+                    index++;
+                }
+            }
+        }
+    }
+    if (count == 0) {
+        return CandidateListResult.Failed {
+            message = "dependency " + name + " has no available versions at " + directory
+        };
+    }
+    sort_candidates(candidates, count);
+    return CandidateListResult.Ok { candidates = reverse_candidates(candidates, count), count = count };
+}
+
+fn requirements_allow(Resolver state, string name, Semver value) -> bool {
+    int index = 0;
+    while (index < state.requirement_count) {
+        if (state.requirements[index].name == name &&
+            !range_allows(state.requirements[index].range, value)) {
+            return false;
+        }
+        index++;
+    }
+    return true;
+}
+
+// choose_version selects the highest available version satisfying every
+// requirement seen for name so far, updating the hint and the changed flag.
+union ChoiceResult {
+    Ok { string version; string path; }
+    Failed { string message; }
+}
+
+fn choose_version(Resolver state, string name) -> ChoiceResult {
+    match (available_version_list(state.root, name)) {
+        Failed(message) {
+            return ChoiceResult.Failed { message = message };
+        }
+        Ok(candidates, count) {
+            int index = 0;
+            Candidate chosen = Candidate { version = "", path = "", parsed = Semver { major = 0, minor = 0, patch = 0 } };
+            bool found = false;
+            while (index < count && !found) {
+                if (requirements_allow(state, name, candidates[index].parsed)) {
+                    chosen = candidates[index];
+                    found = true;
+                }
+                index++;
+            }
+            if (!found) {
+                return ChoiceResult.Failed {
+                    message = "no version of " + name + " satisfies the requested ranges"
+                };
+            }
+            if (!has(state.choices, name) || state.choices[name] != chosen.version) {
+                state.changed = true;
+            }
+            state.choices[name] = chosen.version;
+            state.choice_paths[name] = chosen.path;
+            return ChoiceResult.Ok { version = chosen.version, path = chosen.path };
+        }
+    }
+}
+
+fn cycle_text(Resolver state, string name) -> string {
+    string text = "dependency cycle: ";
+    int start = 0;
+    while (start < state.stack_count && state.stack[start] != name) {
+        start++;
+    }
+    int index = start;
+    while (index < state.stack_count) {
+        text += state.stack[index] + " -> ";
+        index++;
+    }
+    return text + name;
+}
+
+fn resolve_dependency(Resolver state, string name, string range_text) -> string {
+    if (has(state.visiting, name) && state.visiting[name]) {
+        return cycle_text(state, name);
+    }
+    push(state.requirements, Requirement { name = name, range = parse_range(range_text) });
+    state.requirement_count++;
+
+    match (choose_version(state, name)) {
+        Failed(message) {
+            return message;
+        }
+        Ok(version, path) {
+            if (has(state.processed, name) && state.processed[name] == version) {
+                return "";
+            }
+            state.visiting[name] = true;
+            push(state.stack, name);
+            state.stack_count++;
+
+            string package_path = state.choice_paths[name];
+            Dependency[] dependencies = new Dependency[0];
+            int dependency_count = 0;
+            match (read_package(package_path)) {
+                Failed(message) {
+                    return "dependency " + name + " " + version + ": " + message;
+                }
+                Ok(package_name, package_version, parsed_dependencies, parsed_count) {
+                    dependencies = parsed_dependencies;
+                    dependency_count = parsed_count;
+                }
+            }
+
+            int index = 0;
+            while (index < dependency_count) {
+                string child_error = resolve_dependency(state, dependencies[index].name,
+                    dependencies[index].version);
+                if (child_error != "") {
+                    return child_error;
+                }
+                index++;
+            }
+
+            state.visiting[name] = false;
+            state.stack_count--;
+            state.processed[name] = version;
+            return "";
+        }
+    }
+}
+
+fn reset_pass(Resolver state) {
+    state.requirements = new Requirement[0];
+    state.requirement_count = 0;
+    state.processed = new map[string]string;
+    state.visiting = new map[string]bool;
+    state.stack = new string[0];
+    state.stack_count = 0;
+    state.changed = false;
+}
+
+fn lock_less_package(LockedPackage left, LockedPackage right) -> bool {
+    return lock_less(left.name, right.name);
+}
+
+fn sort_packages(LockedPackage[] packages, int count) {
+    int index = 1;
+    while (index < count) {
+        LockedPackage current = packages[index];
+        int position = index;
+        while (position > 0 && lock_less_package(current, packages[position - 1])) {
+            packages[position] = packages[position - 1];
+            position--;
+        }
+        packages[position] = current;
+        index++;
+    }
+}
+
+fn emit_closure(Resolver state, string name, LockedPackage[] packages, map[string]bool emitted) {
+    if (has(emitted, name) || !has(state.processed, name)) {
+        return;
+    }
+    emitted[name] = true;
+    string version = state.processed[name];
+    string path = state.choice_paths[name];
+    push(packages, LockedPackage { name = name, version = version, path = path });
+
+    Dependency[] dependencies = new Dependency[0];
+    int dependency_count = 0;
+    match (read_package(path)) {
+        Failed(message) {
+            return;
+        }
+        Ok(package_name, package_version, parsed_dependencies, parsed_count) {
+            dependencies = parsed_dependencies;
+            dependency_count = parsed_count;
+        }
+    }
+    int index = 0;
+    while (index < dependency_count) {
+        emit_closure(state, dependencies[index].name, packages, emitted);
+        index++;
+    }
+}
+
+public fn resolve_packages(string root, Dependency[] dependencies, int dependency_count) -> ResolutionResult {
+    Resolver state = Resolver {
+        root = root,
+        choices = new map[string]string,
+        choice_paths = new map[string]string,
+        requirements = new Requirement[0],
+        requirement_count = 0,
+        processed = new map[string]string,
+        visiting = new map[string]bool,
+        stack = new string[0],
+        stack_count = 0,
+        changed = false
+    };
+
+    int pass = 0;
+    while (pass < 1000) {
+        reset_pass(state);
+        int index = 0;
+        while (index < dependency_count) {
+            string error = resolve_dependency(state, dependencies[index].name, dependencies[index].version);
+            if (error != "") {
+                return ResolutionResult.Failed { message = error };
+            }
+            index++;
+        }
+        if (!state.changed) {
+            break;
+        }
+        pass++;
+    }
+    if (state.changed) {
+        return ResolutionResult.Failed {
+            message = "dependency resolution did not converge after 1000 passes"
+        };
+    }
+
+    LockedPackage[] packages = new LockedPackage[0];
+    int count = 0;
+    // Iterate the root dependencies and follow the stable processed map to the
+    // reachable package names. The choice map also holds stale names from
+    // earlier passes, so processed is the authoritative set.
+    map[string]bool emitted = new map[string]bool;
+    int index = 0;
+    while (index < dependency_count) {
+        emit_closure(state, dependencies[index].name, packages, emitted);
+        index++;
+    }
+    // Recompute count from the array because emit_closure grows it by reference.
+    count = length(packages);
+    sort_packages(packages, count);
+    return ResolutionResult.Ok { packages = packages, count = count };
+}

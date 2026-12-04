@@ -525,7 +525,13 @@ func (c *checker) checkCall(expression *parser.CallExpr, scope *Scope) (*Type, e
 	case BuiltinLength:
 		return c.checkLengthCall(expression, function, scope)
 	case BuiltinMapHas:
-		return c.checkMapHasCall(expression, function, scope)
+		return c.checkMapKeyCall(expression, function, scope)
+	case BuiltinMapRemove:
+		return c.checkMapKeyCall(expression, function, scope)
+	case BuiltinArraySlice:
+		return c.checkArraySliceCall(expression, function, scope)
+	case BuiltinIterItems:
+		return c.checkIterItemsCall(expression, function, scope)
 	case BuiltinSubstring:
 		return c.checkSubstringCall(expression, function, scope)
 	case BuiltinPush:
@@ -629,6 +635,19 @@ func (c *checker) checkNewArray(expression *parser.NewArrayExpr, scope *Scope) (
 		return nil, c.errorAt(InvalidType, expression.Element.Pos(), "array element type cannot be void")
 	}
 
+	if expression.Literal {
+		for _, element := range expression.Elements {
+			elementTypeValue, err := c.checkExpr(element, scope)
+			if err != nil {
+				return nil, err
+			}
+			if err := c.requireSameType(TypeMismatch, elementTypeValue, elementType, element.Pos(), "array literal element"); err != nil {
+				return nil, err
+			}
+		}
+		return c.arrayType(elementType), nil
+	}
+
 	if expression.Length == nil {
 		return nil, c.errorAt(InvalidExpression, expression.At, "array creation is missing its length")
 	}
@@ -706,9 +725,10 @@ func (c *checker) checkLengthCall(expression *parser.CallExpr, function *Functio
 	return IntType, nil
 }
 
-// checkMapHasCall checks a call to the built-in has, which takes a map and a key
-// and reports whether the key is present.
-func (c *checker) checkMapHasCall(expression *parser.CallExpr, function *Function, scope *Scope) (*Type, error) {
+// checkMapKeyCall checks a call to the built-in has or remove, which takes a
+// map and a key and reports whether the key is present (has) or was removed
+// (remove).
+func (c *checker) checkMapKeyCall(expression *parser.CallExpr, function *Function, scope *Scope) (*Type, error) {
 	if len(expression.Arguments) != 2 {
 		return nil, c.errorAt(BadCall, expression.OpenParen, "function %q expects 2 arguments, got %d", function.Name, len(expression.Arguments))
 	}
@@ -733,8 +753,55 @@ func (c *checker) checkMapHasCall(expression *parser.CallExpr, function *Functio
 	return BoolType, nil
 }
 
-// checkPushCall checks a call to the built-in push, which appends one value to
-// an array and returns the array's new length. The value's type must match the
+// checkArraySliceCall checks the parser's "array[start..end]" lowering. It
+// takes an array and two int bounds and returns a fresh array of the same type.
+func (c *checker) checkArraySliceCall(expression *parser.CallExpr, function *Function, scope *Scope) (*Type, error) {
+	if len(expression.Arguments) != 3 {
+		return nil, c.errorAt(BadCall, expression.OpenParen, "function %q expects 3 arguments, got %d", function.Name, len(expression.Arguments))
+	}
+
+	arrayArgument := expression.Arguments[0]
+	arrayType, err := c.checkExpr(arrayArgument, scope)
+	if err != nil {
+		return nil, err
+	}
+	if !arrayType.IsArray() {
+		return nil, c.errorAt(TypeMismatch, arrayArgument.Pos(), "an array slice requires an array, found %s", arrayType)
+	}
+
+	for _, argument := range expression.Arguments[1:] {
+		boundType, err := c.checkExpr(argument, scope)
+		if err != nil {
+			return nil, err
+		}
+		if boundType != IntType {
+			return nil, c.errorAt(TypeMismatch, argument.Pos(), "array slice bound must be int, found %s", boundType)
+		}
+	}
+	return arrayType, nil
+}
+
+// checkIterItemsCall checks the parser's for-in collection lowering. An array
+// is returned unchanged; a map yields a fresh array of its keys.
+func (c *checker) checkIterItemsCall(expression *parser.CallExpr, function *Function, scope *Scope) (*Type, error) {
+	if len(expression.Arguments) != 1 {
+		return nil, c.errorAt(BadCall, expression.OpenParen, "function %q expects 1 argument, got %d", function.Name, len(expression.Arguments))
+	}
+	argument := expression.Arguments[0]
+	argumentType, err := c.checkExpr(argument, scope)
+	if err != nil {
+		return nil, err
+	}
+	if argumentType.IsArray() {
+		return argumentType, nil
+	}
+	if argumentType.IsMap() {
+		return c.arrayType(argumentType.Key), nil
+	}
+	return nil, c.errorAt(TypeMismatch, argument.Pos(), "for-in requires an array or a map, found %s", argumentType)
+}
+
+// checkPushCall checks a call to the built-in push, which appends one value to// an array and returns the array's new length. The value's type must match the
 // array's element type exactly, like assignment.
 func (c *checker) checkPushCall(expression *parser.CallExpr, function *Function, scope *Scope) (*Type, error) {
 	if len(expression.Arguments) != 2 {

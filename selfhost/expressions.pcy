@@ -79,7 +79,8 @@ fn prepare_source(string source, string path, int id) -> PreparedModule {
                             id = id,
                             program = program,
                             expression_count = expression_count,
-                            type_ref_count = type_ref_count
+                            type_ref_count = type_ref_count,
+                            trusted_intrinsics = false
                         }
                     };
                 }
@@ -293,8 +294,16 @@ fn scan_expression(ExpressionContext context, Expr expression) {
         VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) {
             scan_variant_literal(context, type_ref, variant, fields, field_count);
         }
-        NewArray(node_id, at, element, length) {
-            scan_expression(context, length);
+        NewArray(node_id, at, element, length, elements, element_count, literal) {
+            if (literal) {
+                int index = 0;
+                while (index < element_count) {
+                    scan_expression(context, elements[index]);
+                    index++;
+                }
+            } else {
+                scan_expression(context, length);
+            }
         }
         NewMap(node_id, at, map_type) { }
         Index(node_id, bracket, target, index) {

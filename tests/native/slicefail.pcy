@@ -1,0 +1,6 @@
+fn main() {
+    int[] values = new int[] { 1, 2, 3 };
+    print("before");
+    int[] bad = values[1..5];
+    print(length(bad));
+}

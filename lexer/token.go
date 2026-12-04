@@ -40,6 +40,7 @@ const (
 	Else
 	While
 	For
+	In
 	Break
 	Continue
 	Return
@@ -102,6 +103,7 @@ const (
 	RBracket  // ]
 	Comma     // ,
 	Dot       // .
+	DotDot    // ..
 	Semicolon // ;
 	Colon     // :
 )
@@ -122,6 +124,7 @@ var kindNames = map[Kind]string{
 	Else:     "Else",
 	While:    "While",
 	For:      "For",
+	In:       "In",
 	Break:    "Break",
 	Continue: "Continue",
 	Return:   "Return",
@@ -180,6 +183,7 @@ var kindNames = map[Kind]string{
 	RBracket:  "RBracket",
 	Comma:     "Comma",
 	Dot:       "Dot",
+	DotDot:    "DotDot",
 	Semicolon: "Semicolon",
 	Colon:     "Colon",
 }

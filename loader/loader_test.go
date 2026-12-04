@@ -227,3 +227,213 @@ func asLoaderError(err error, target **Error) bool {
 	}
 	return ok
 }
+
+func TestLoadStandardLibraryImport(t *testing.T) {
+	directory := t.TempDir()
+	root := writeModule(t, directory, "main.pcy", "import \"std/string.pcy\";\nfn main() {\n}\n")
+	standardPath := writeModule(t, directory, "std/string.pcy", "public fn sample() -> int {\n    return 1;\n}\n")
+
+	t.Setenv("PERCY_STD_ROOT", "")
+	t.Setenv("HOME", t.TempDir())
+
+	modules, err := Load(root)
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+	if len(modules) != 2 {
+		t.Fatalf("loaded %d modules, want 2", len(modules))
+	}
+	if modules[1].Path != canonical(t, standardPath) {
+		t.Errorf("standard module path = %q, want %q", modules[1].Path, canonical(t, standardPath))
+	}
+}
+
+func TestLoadStandardLibraryRootFromEnvironment(t *testing.T) {
+	project := t.TempDir()
+	root := writeModule(t, project, "main.pcy", "import \"std/string.pcy\";\nfn main() {\n}\n")
+
+	library := t.TempDir()
+	standardPath := writeModule(t, library, "string.pcy", "public fn sample() -> int {\n    return 1;\n}\n")
+	t.Setenv("PERCY_STD_ROOT", library)
+
+	modules, err := Load(root)
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+	if len(modules) != 2 {
+		t.Fatalf("loaded %d modules, want 2", len(modules))
+	}
+	if modules[1].Path != canonical(t, standardPath) {
+		t.Errorf("standard module path = %q, want %q", modules[1].Path, canonical(t, standardPath))
+	}
+}
+
+func TestLoadStandardLibraryRejectsEscape(t *testing.T) {
+	directory := t.TempDir()
+	root := writeModule(t, directory, "main.pcy", "import \"std/../outside.pcy\";\nfn main() {\n}\n")
+	writeModule(t, directory, "std/string.pcy", "public fn sample() -> int {\n    return 1;\n}\n")
+	writeModule(t, directory, "outside.pcy", "public fn outside() -> int {\n    return 1;\n}\n")
+
+	t.Setenv("PERCY_STD_ROOT", "")
+	t.Setenv("HOME", t.TempDir())
+
+	_, err := Load(root)
+	if err == nil {
+		t.Fatalf("Load succeeded, want a path-escape error")
+	}
+	if !strings.Contains(err.Error(), "outside the standard library root") {
+		t.Errorf("error %q does not name the standard library root", err.Error())
+	}
+}
+
+func TestLoadStandardLibraryRejectsMissingEnvironmentRoot(t *testing.T) {
+	directory := t.TempDir()
+	root := writeModule(t, directory, "main.pcy", "import \"std/string.pcy\";\nfn main() {\n}\n")
+	missing := filepath.Join(directory, "no-such-std")
+	t.Setenv("PERCY_STD_ROOT", missing)
+
+	_, err := Load(root)
+	if err == nil {
+		t.Fatalf("Load succeeded, want a missing-root error")
+	}
+	if !strings.Contains(err.Error(), "standard library root") || !strings.Contains(err.Error(), "is not a directory") {
+		t.Errorf("error %q does not explain the unusable standard library root", err.Error())
+	}
+}
+
+func TestLoadStandardLibraryReportsMissingRoot(t *testing.T) {
+	directory := t.TempDir()
+	root := writeModule(t, directory, "main.pcy", "import \"std/string.pcy\";\nfn main() {\n}\n")
+
+	t.Setenv("PERCY_STD_ROOT", "")
+	t.Setenv("HOME", t.TempDir())
+
+	_, err := Load(root)
+	if err == nil {
+		t.Fatalf("Load succeeded, want a missing-root error")
+	}
+	if !strings.Contains(err.Error(), "standard library root not found") {
+		t.Errorf("error %q does not explain the missing standard library root", err.Error())
+	}
+}
+
+func TestLoadStandardLibraryRelativeImportStaysInsideRoot(t *testing.T) {
+	directory := t.TempDir()
+	root := writeModule(t, directory, "main.pcy", "import \"std/string.pcy\";\nfn main() {\n}\n")
+	writeModule(t, directory, "std/string.pcy", "import \"../outside.pcy\";\npublic fn sample() -> int {\n    return 1;\n}\n")
+	writeModule(t, directory, "outside.pcy", "public fn outside() -> int {\n    return 1;\n}\n")
+
+	t.Setenv("PERCY_STD_ROOT", "")
+	t.Setenv("HOME", t.TempDir())
+
+	_, err := Load(root)
+	if err == nil {
+		t.Fatalf("Load succeeded, want a path-escape error")
+	}
+	if !strings.Contains(err.Error(), "outside the standard library root") {
+		t.Errorf("error %q does not name the standard library root", err.Error())
+	}
+}
+
+func writePackageProject(t *testing.T, directory string) string {
+	t.Helper()
+	writeModule(t, directory, "purr.toml", "[package]\nname = \"demo\"\nversion = \"1.0.0\"\n[dependencies]\na = \"1.0.0\"\n")
+	writeModule(t, directory, "vendor/a/purr.toml", "[package]\nname = \"a\"\nversion = \"1.0.0\"\n")
+	return writeModule(t, directory, "src/main.pcy", "import \"pkg/a\";\nfn main() {\n}\n")
+}
+
+func TestLoadPackageImport(t *testing.T) {
+	project := t.TempDir()
+	root := writePackageProject(t, project)
+	libraryPath := writeModule(t, project, "vendor/a/src/lib.pcy", "public fn value() -> int {\n    return 1;\n}\n")
+
+	modules, err := Load(root)
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+	if len(modules) != 2 {
+		t.Fatalf("loaded %d modules, want 2", len(modules))
+	}
+	if modules[1].Path != canonical(t, libraryPath) {
+		t.Errorf("package module path = %q, want %q", modules[1].Path, canonical(t, libraryPath))
+	}
+}
+
+func TestLoadPackageSubmoduleAndRelativeImport(t *testing.T) {
+	project := t.TempDir()
+	root := writePackageProject(t, project)
+	writeModule(t, project, "vendor/a/src/lib.pcy", "import \"helper.pcy\";\npublic fn value() -> int {\n    return helper();\n}\n")
+	writeModule(t, project, "vendor/a/src/helper.pcy", "public fn helper() -> int {\n    return 2;\n}\n")
+	modules, err := Load(root)
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+	if len(modules) != 3 {
+		t.Fatalf("loaded %d modules, want 3", len(modules))
+	}
+
+	// The explicit submodule spelling resolves to the same canonical file and
+	// is therefore already loaded.
+	root2 := writeModule(t, project, "src/other.pcy", "import \"pkg/a/lib.pcy\";\nimport \"pkg/a/helper.pcy\";\nfn main() {\n}\n")
+	modules, err = Load(root2)
+	if err != nil {
+		t.Fatalf("Load returned error for submodules: %v", err)
+	}
+	if len(modules) != 3 {
+		t.Fatalf("loaded %d modules, want 3 (root, lib, helper)", len(modules))
+	}
+}
+
+func TestLoadPackageImportEscapesPackageRoot(t *testing.T) {
+	project := t.TempDir()
+	writeModule(t, project, "purr.toml", "[package]\nname = \"demo\"\nversion = \"1.0.0\"\n")
+	writeModule(t, project, "vendor/a/src/lib.pcy", "public fn value() -> int {\n    return 1;\n}\n")
+	root := writeModule(t, project, "src/main.pcy", "import \"pkg/a/../../b/src/lib.pcy\";\nfn main() {\n}\n")
+
+	_, err := Load(root)
+	if err == nil {
+		t.Fatalf("Load succeeded, want a package-root escape error")
+	}
+	if !strings.Contains(err.Error(), "outside package") && !strings.Contains(err.Error(), "outside the package root") {
+		t.Errorf("error %q does not name the package root", err.Error())
+	}
+}
+
+func TestLoadPackageImportRequiresProject(t *testing.T) {
+	directory := t.TempDir()
+	root := writeModule(t, directory, "src/main.pcy", "import \"pkg/a\";\nfn main() {\n}\n")
+	_, err := Load(root)
+	if err == nil {
+		t.Fatalf("Load succeeded, want a missing-project error")
+	}
+	if !strings.Contains(err.Error(), "no purr.toml found above") {
+		t.Errorf("error %q does not explain the missing project", err.Error())
+	}
+}
+
+func TestLoadPackageImportRequiresVendor(t *testing.T) {
+	project := t.TempDir()
+	writeModule(t, project, "purr.toml", "[package]\nname = \"demo\"\nversion = \"1.0.0\"\n")
+	root := writeModule(t, project, "src/main.pcy", "import \"pkg/a\";\nfn main() {\n}\n")
+	_, err := Load(root)
+	if err == nil {
+		t.Fatalf("Load succeeded, want a missing-vendor error")
+	}
+	if !strings.Contains(err.Error(), "package vendor root") {
+		t.Errorf("error %q does not name the vendor root", err.Error())
+	}
+}
+
+func TestLoadPackageImportRejectsInvalidName(t *testing.T) {
+	project := t.TempDir()
+	writeModule(t, project, "purr.toml", "[package]\nname = \"demo\"\nversion = \"1.0.0\"\n")
+	writeModule(t, project, "vendor/a/src/lib.pcy", "public fn value() -> int {\n    return 1;\n}\n")
+	root := writeModule(t, project, "src/main.pcy", "import \"pkg/../evil\";\nfn main() {\n}\n")
+	_, err := Load(root)
+	if err == nil {
+		t.Fatalf("Load succeeded, want an invalid-package-name error")
+	}
+	if !strings.Contains(err.Error(), "invalid package name") {
+		t.Errorf("error %q does not reject the package name", err.Error())
+	}
+}

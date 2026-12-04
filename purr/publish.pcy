@@ -1,0 +1,207 @@
+// purr/publish.pcy - `purr publish` to an authenticated HTTP registry.
+//
+// The registry is PERCY_REGISTRY, an http:// base URL. Publication uploads one
+// local package version from PERCY_PACKAGE_SOURCE (default packages/) to
+// PUT /package/<name>/<version> with a bearer token from
+// PERCY_REGISTRY_TOKEN. HTTPS and registry-side authentication beyond the token
+// are deferred.
+
+import "bundle.pcy";
+import "manifest.pcy";
+import "std/http.pcy";
+
+fn publish_crlf() -> string {
+    byte[] octets = new byte[2];
+    octets[0] = byte_from_int(13);
+    octets[1] = byte_from_int(10);
+    return bytes_to_string(octets);
+}
+
+fn publish_trim(string text) -> string {
+    int start = 0;
+    int end = length(text);
+    while (start < end && (text[start] == 32 || text[start] == 9 ||
+        text[start] == 13 || text[start] == 10)) {
+        start++;
+    }
+    while (end > start && (text[end - 1] == 32 || text[end - 1] == 9 ||
+        text[end - 1] == 13 || text[end - 1] == 10)) {
+        end--;
+    }
+    return substring(text, start, end);
+}
+
+fn publish_starts_with(string value, string prefix) -> bool {
+    if (length(prefix) > length(value)) {
+        return false;
+    }
+    return substring(value, 0, length(prefix)) == prefix;
+}
+
+fn publish_source_root() -> string {
+    match (try_getenv("PERCY_PACKAGE_SOURCE")) {
+        Set(value) {
+            if (value != "") {
+                return value;
+            }
+        }
+        Unset {
+        }
+    }
+    return "packages";
+}
+
+fn publish_decimal(int value) -> string {
+    if (value == 0) {
+        return "0";
+    }
+    string result = "";
+    int remaining = value;
+    while (remaining > 0) {
+        int digit = remaining % 10;
+        result = substring("0123456789", digit, digit + 1) + result;
+        remaining = remaining / 10;
+    }
+    return result;
+}
+
+fn publish_help_text() -> string {
+    return "Percy package publication\n" +
+        "\n" +
+        "Usage:\n" +
+        "  purr publish <name> <version>\n" +
+        "\n" +
+        "Uploads packages/<name>/<version> to PERCY_REGISTRY with the bearer token\n" +
+        "in PERCY_REGISTRY_TOKEN.\n" +
+        "\n" +
+        "Options:\n" +
+        "  -h, --help  Show this help";
+}
+
+public fn run_publish_command() {
+    string[] arguments = argv();
+    int count = length(arguments);
+    bool want_help = false;
+    string name = "";
+    string version = "";
+    int positional = 0;
+    int index = 2;
+    while (index < count) {
+        string argument = arguments[index];
+        if (argument == "-h" || argument == "--help") {
+            want_help = true;
+        } else if (length(argument) > 0 && argument[0] == 45) {
+            eprint("usage: purr publish <name> <version>");
+            exit(2);
+        } else {
+            if (positional == 0) {
+                name = argument;
+            } else if (positional == 1) {
+                version = argument;
+            } else {
+                eprint("usage: purr publish <name> <version>");
+                exit(2);
+            }
+            positional++;
+        }
+        index++;
+    }
+    if (want_help) {
+        print(publish_help_text());
+        exit(0);
+    }
+    if (positional != 2) {
+        eprint("usage: purr publish <name> <version>");
+        exit(2);
+    }
+
+    string registry = "";
+    match (try_getenv("PERCY_REGISTRY")) {
+        Set(value) {
+            registry = publish_trim(value);
+        }
+        Unset {
+        }
+    }
+    if (!publish_starts_with(registry, "http://")) {
+        eprint("purr publish: PERCY_REGISTRY must be an http:// URL");
+        exit(1);
+    }
+    if (length(registry) > 1 && registry[length(registry) - 1] == 47) {
+        registry = substring(registry, 0, length(registry) - 1);
+    }
+
+    string token = "";
+    match (try_getenv("PERCY_REGISTRY_TOKEN")) {
+        Set(value) {
+            token = value;
+        }
+        Unset {
+        }
+    }
+    if (token == "") {
+        eprint("purr publish: PERCY_REGISTRY_TOKEN is not set");
+        exit(1);
+    }
+
+    string directory = publish_source_root() + "/" + name + "/" + version;
+    string manifest_text = "";
+    match (try_read_file(directory + "/purr.toml")) {
+        Failed(message) {
+            eprint("purr publish: " + message);
+            exit(1);
+        }
+        Ok(text) {
+            manifest_text = text;
+        }
+    }
+    match (parse_full_manifest(manifest_text)) {
+        Failed(message) {
+            eprint("purr publish: " + message);
+            exit(1);
+        }
+        Ok(package_name, package_version, dependencies, dependency_count) {
+            if (package_name != name || package_version != version) {
+                eprint("purr publish: package declares " + package_name + " " + package_version);
+                exit(1);
+            }
+        }
+    }
+
+    string bundle_text = "";
+    match (make_bundle(name, version, directory)) {
+        Failed(message) {
+            eprint("purr publish: " + message);
+            exit(1);
+        }
+        Ok(bundle_name, bundle_version, text, files, file_count) {
+            bundle_text = text;
+        }
+    }
+
+    string crlf = publish_crlf();
+    string headers = "Authorization: Bearer " + token + crlf +
+        "Content-Type: application/vnd.percy.bundle" + crlf;
+    string url = registry + "/package/" + name + "/" + version;
+    match (http_request("PUT", url, headers, bundle_text)) {
+        Failed(message) {
+            eprint("purr publish: " + message);
+            exit(1);
+        }
+        Ok(status, body) {
+            if (status == 401 || status == 403) {
+                eprint("purr publish: registry rejected the token");
+                exit(1);
+            }
+            if (status < 200 || status >= 300) {
+                eprint("purr publish: registry returned HTTP " + publish_decimal(status));
+                if (body != "") {
+                    eprint(body);
+                }
+                exit(1);
+            }
+        }
+    }
+    print("published " + name + " " + version);
+    exit(0);
+}

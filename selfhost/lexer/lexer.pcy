@@ -164,6 +164,7 @@ fn keyword_kind(string text) -> TokenKind {
     if (text == "else") { return TokenKind.Else; }
     if (text == "while") { return TokenKind.While; }
     if (text == "for") { return TokenKind.For; }
+    if (text == "in") { return TokenKind.In; }
     if (text == "break") { return TokenKind.Break; }
     if (text == "continue") { return TokenKind.Continue; }
     if (text == "return") { return TokenKind.Return; }
@@ -428,7 +429,12 @@ fn scan_operator(Scanner scanner, int start_line, int start_column) -> ScanResul
     } else if (first == 44) {
         kind = TokenKind.Comma;
     } else if (first == 46) {
-        kind = TokenKind.Dot;
+        if (peek(scanner) == 46) {
+            advance(scanner);
+            kind = TokenKind.DotDot;
+        } else {
+            kind = TokenKind.Dot;
+        }
     } else if (first == 59) {
         kind = TokenKind.Semicolon;
     } else if (first == 58) {

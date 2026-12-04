@@ -167,7 +167,8 @@ public fn parse_prelude(string source) -> PreludeResult {
                             id = 0,
                             program = program,
                             expression_count = expression_count,
-                            type_ref_count = type_ref_count
+                            type_ref_count = type_ref_count,
+                            trusted_intrinsics = false
                         }
                     };
                 }
@@ -198,7 +199,8 @@ public fn parse_runtime_module(string source) -> PreludeResult {
                             id = 0,
                             program = program,
                             expression_count = expression_count,
-                            type_ref_count = type_ref_count
+                            type_ref_count = type_ref_count,
+                            trusted_intrinsics = false
                         }
                     };
                 }
@@ -365,7 +367,13 @@ fn missing_prelude_type(string name) -> StepResult {
             file = prelude_module_path(),
             line = 1,
             column = 1,
-            message = "the " + name + " prelude was not registered"
+            span_length = 1,
+            message = "the " + name + " prelude was not registered",
+            suggestion = "",
+            related_line = 0,
+            related_column = 0,
+            related_length = 0,
+            related_note = ""
         }
     };
 }
@@ -525,7 +533,7 @@ fn expression_uses_callee(Expr expression, string callee_name) -> bool {
                 Member(callee_id, dot, receiver, member) { }
                 StructLiteral(callee_id, type_ref, open_brace, fields, field_count) { }
                 VariantLiteral(callee_id, type_ref, variant, open_brace, fields, field_count) { }
-                NewArray(callee_id, at, element, length) { }
+                NewArray(callee_id, at, element, length, elements, element_count, literal) { }
                 NewMap(callee_id, at, map_type) { }
                 Index(callee_id, bracket, target, index) { }
             }
@@ -564,7 +572,7 @@ fn expression_uses_callee(Expr expression, string callee_name) -> bool {
             }
             return false;
         }
-        NewArray(node_id, at, element, length) {
+        NewArray(node_id, at, element, length, elements, element_count, literal) {
             return expression_uses_callee(length, callee_name);
         }
         NewMap(node_id, at, map_type) { return false; }

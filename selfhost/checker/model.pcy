@@ -528,7 +528,7 @@ public fn expr_node_id(Expr expression) -> int {
         Member(node_id, dot, receiver, member) { return node_id; }
         StructLiteral(node_id, type_ref, open_brace, fields, field_count) { return node_id; }
         VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) { return node_id; }
-        NewArray(node_id, at, element, length) { return node_id; }
+        NewArray(node_id, at, element, length, elements, element_count, literal) { return node_id; }
         NewMap(node_id, at, map_type) { return node_id; }
         Index(node_id, bracket, target, index) { return node_id; }
     }

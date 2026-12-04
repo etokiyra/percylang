@@ -437,7 +437,13 @@ func (w *expressionWalk) expression(expression parser.Expr, want string) string 
 		w.variantLiteral(node)
 
 	case *parser.NewArrayExpr:
-		note(w.expression(node.Length, ""))
+		if node.Literal {
+			for _, element := range node.Elements {
+				note(w.expression(element, ""))
+			}
+		} else {
+			note(w.expression(node.Length, ""))
+		}
 
 	case *parser.NewMapExpr:
 

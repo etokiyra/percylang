@@ -587,6 +587,14 @@ fn mov_byte_slot(Bytes list, int displacement, int value) {
     push_int(list, value, 1);
 }
 
+// mov_imm32_slot stores a sign-extended 32-bit immediate directly into a
+// slot: mov qword [rbp+disp], imm32.
+fn mov_imm32_slot(Bytes list, int displacement, int value) {
+    push_hex(list, "48 c7");
+    push_slot_operand(list, displacement, "45", "85");
+    push_int(list, value, 4);
+}
+
 // cmp_rax_slot compares rax with a slot: cmp rax, [rbp+disp].
 fn cmp_rax_slot(Bytes list, int displacement) {
     push_hex(list, "48 3b");
@@ -986,10 +994,20 @@ fn lower_start(Lowering lowering, int entry, int args_blob, int stack_top_blob, 
 fn lower_instruction(Lowering lowering, NativeFunction function, Instruction instruction) {
     match (instruction) {
         ConstInt(target, value) {
-            // The constant reaches the slot through rax as a full 64-bit
-            // pattern: mov rax, imm64, then store.
-            movabs_rax(lowering.code, value);
-            store_rax(lowering, function, target);
+            // Small constants store directly; values outside the signed
+            // 32-bit range take the full movabs path through rax.
+            if (value == 0) {
+                // xor eax, eax is shorter than an imm32 store and leaves
+                // the value in rax, so the cache stays useful.
+                push_hex(lowering.code, "31 c0");
+                store_rax(lowering, function, target);
+            } else if (value >= -2147483648 && value <= 2147483647) {
+                mov_imm32_slot(lowering.code, slot_disp(function, target), value);
+                invalidate_rax(lowering);
+            } else {
+                movabs_rax(lowering.code, value);
+                store_rax(lowering, function, target);
+            }
         }
         ConstBool(target, value) {
             int pattern = 0;
@@ -1004,6 +1022,9 @@ fn lower_instruction(Lowering lowering, NativeFunction function, Instruction ins
             store_rax(lowering, function, target);
         }
         Copy(target, source) {
+            if (target == source) {
+                return;
+            }
             load_rax(lowering, function, source);
             store_rax(lowering, function, target);
         }
@@ -1022,8 +1043,12 @@ fn lower_instruction(Lowering lowering, NativeFunction function, Instruction ins
         }
         RawLoad64(target, address, offset) {
             load_rax(lowering, function, address);
-            push_hex(lowering.code, "48 8b 40");
-            push_int(lowering.code, offset, 1);
+            if (offset == 0) {
+                push_hex(lowering.code, "48 8b 00");
+            } else {
+                push_hex(lowering.code, "48 8b 40");
+                push_int(lowering.code, offset, 1);
+            }
             store_rax(lowering, function, target);
         }
         RawSyscall(target, number, arguments, argument_count) {
@@ -1061,23 +1086,35 @@ fn lower_instruction(Lowering lowering, NativeFunction function, Instruction ins
             // the store side of RawLoad64, mirrored byte for byte.
             load_rax(lowering, function, value);
             mov_rax_slot_other(lowering.code, slot_disp(function, address));
-            push_hex(lowering.code, "48 89 41");
-            push_int(lowering.code, offset, 1);
+            if (offset == 0) {
+                push_hex(lowering.code, "48 89 01");
+            } else {
+                push_hex(lowering.code, "48 89 41");
+                push_int(lowering.code, offset, 1);
+            }
             invalidate_rax(lowering);
         }
         RawLoad8(target, address, offset) {
             // mov rax, [rbp+slot]; movzx rax, byte [rax+disp8]; store.
             load_rax(lowering, function, address);
-            push_hex(lowering.code, "48 0f b6 40");
-            push_int(lowering.code, offset, 1);
+            if (offset == 0) {
+                push_hex(lowering.code, "48 0f b6 00");
+            } else {
+                push_hex(lowering.code, "48 0f b6 40");
+                push_int(lowering.code, offset, 1);
+            }
             store_rax(lowering, function, target);
         }
         RawStore8(address, offset, value) {
             // mov rax, [rbp+slot]; mov rcx, [rbp+slot]; mov [rcx+disp8], al.
             load_rax(lowering, function, value);
             mov_rax_slot_other(lowering.code, slot_disp(function, address));
-            push_hex(lowering.code, "88 41");
-            push_int(lowering.code, offset, 1);
+            if (offset == 0) {
+                push_hex(lowering.code, "88 01");
+            } else {
+                push_hex(lowering.code, "88 41");
+                push_int(lowering.code, offset, 1);
+            }
             invalidate_rax(lowering);
         }
         StackPointer(target) {

@@ -1,0 +1,262 @@
+// purr/diagnostic.pcy - human-readable diagnostics with a source excerpt.
+//
+// The renderer keeps the compiler's one-line position header
+// ("file:line:column: message") as its first line, then adds the source line,
+// a caret under the reported column, and an optional note. It never invents a
+// position: when the file cannot be read or the line is past the end, only the
+// header is returned. Tabs count as one byte when positioning the caret.
+
+struct DiagnosticLine {
+    string text;
+    bool found;
+}
+
+fn diagnostic_decimal(int value) -> string {
+    if (value == 0) {
+        return "0";
+    }
+    bool negative = value < 0;
+    int remaining = value;
+    string result = "";
+    while (remaining != 0) {
+        int digit = remaining % 10;
+        if (digit < 0) {
+            digit = -digit;
+        }
+        result = substring("0123456789", digit, digit + 1) + result;
+        remaining = remaining / 10;
+    }
+    if (negative) {
+        return "-" + result;
+    }
+    return result;
+}
+
+fn diagnostic_line(string source, int number) -> DiagnosticLine {
+    int current = 1;
+    int start = 0;
+    while (start <= length(source)) {
+        int end = start;
+        while (end < length(source) && source[end] != 10) {
+            end++;
+        }
+        if (current == number) {
+            string text = substring(source, start, end);
+            if (length(text) > 0 && text[length(text) - 1] == 13) {
+                text = substring(text, 0, length(text) - 1);
+            }
+            return DiagnosticLine { text = text, found = true };
+        }
+        if (end >= length(source)) {
+            break;
+        }
+        current++;
+        start = end + 1;
+    }
+    return DiagnosticLine { text = "", found = false };
+}
+
+fn diagnostic_spaces(int count) -> string {
+    string result = "";
+    int index = 0;
+    while (index < count) {
+        result += " ";
+        index++;
+    }
+    return result;
+}
+
+fn diagnostic_markers(int count) -> string {
+    if (count < 1) {
+        count = 1;
+    }
+    string result = "";
+    int index = 0;
+    while (index < count) {
+        result += "^";
+        index++;
+    }
+    return result;
+}
+
+// diagnostic_text renders one diagnostic. Notes and suggestions are omitted
+// when empty. The result has no trailing newline so the caller can print it as
+// one block.
+public fn diagnostic_text(string file, int line, int column, int span_length,
+    string message, string note, string suggestion) -> string {
+    string header = message;
+    if (file != "") {
+        if (line > 0) {
+            header = file + ":" + diagnostic_decimal(line) + ":" +
+                diagnostic_decimal(column) + ": " + message;
+        } else {
+            header = file + ": " + message;
+        }
+    }
+    if (file == "" || line <= 0) {
+        return header;
+    }
+
+    string source = "";
+    match (try_read_file(file)) {
+        Failed(read_error) {
+            return header;
+        }
+        Ok(text) {
+            source = text;
+        }
+    }
+    DiagnosticLine source_line = diagnostic_line(source, line);
+    if (!source_line.found) {
+        return header;
+    }
+
+    int caret = column - 1;
+    if (caret < 0) {
+        caret = 0;
+    }
+    if (caret > length(source_line.text)) {
+        caret = length(source_line.text);
+    }
+    int markers = span_length;
+    if (markers < 1) {
+        markers = 1;
+    }
+    if (caret + markers > length(source_line.text)) {
+        markers = length(source_line.text) - caret;
+        if (markers < 1) {
+            markers = 1;
+        }
+    }
+    string number = diagnostic_decimal(line);
+    string padding = diagnostic_spaces(length(number));
+
+    string output = header + "\n";
+    output += padding + " |\n";
+    output += number + " | " + source_line.text + "\n";
+    output += padding + " | " + diagnostic_spaces(caret) + diagnostic_markers(markers);
+    if (note != "") {
+        output += "\n" + padding + " = note: " + note;
+    }
+    if (suggestion != "") {
+        output += "\n" + padding + " = help: " + suggestion;
+    }
+    return output;
+}
+
+// PositionedText is a "file:line:column: message" string separated into its
+// parts.
+public struct PositionedText {
+    bool ok;
+    string file;
+    int line;
+    int column;
+    string message;
+}
+
+struct DigitRun {
+    bool ok;
+    int value;
+    int next;
+}
+
+fn diagnostic_digits(string text, int start) -> DigitRun {
+    int index = start;
+    int value = 0;
+    int digits = 0;
+    while (index < length(text)) {
+        int octet = text[index];
+        if (octet < 48 || octet > 57) {
+            break;
+        }
+        if (value > 100000000) {
+            return DigitRun { ok = false, value = 0, next = start };
+        }
+        value = value * 10 + (octet - 48);
+        index++;
+        digits++;
+    }
+    if (digits == 0) {
+        return DigitRun { ok = false, value = 0, next = start };
+    }
+    return DigitRun { ok = true, value = value, next = index };
+}
+
+// diagnostic_parse_positioned recognizes a leading "file:line:column: message"
+// header. It tries every colon so a path containing a colon still works when a
+// later candidate is valid.
+public fn diagnostic_parse_positioned(string text) -> PositionedText {
+    int colon = 0;
+    while (colon < length(text)) {
+        if (text[colon] == 58 && colon > 0) {
+            DigitRun line = diagnostic_digits(text, colon + 1);
+            if (line.ok && line.next < length(text) && text[line.next] == 58) {
+                DigitRun column = diagnostic_digits(text, line.next + 1);
+                if (column.ok && column.next + 1 < length(text) &&
+                    text[column.next] == 58 && text[column.next + 1] == 32) {
+                    string message = substring(text, column.next + 2, length(text));
+                    if (message != "") {
+                        return PositionedText {
+                            ok = true,
+                            file = substring(text, 0, colon),
+                            line = line.value,
+                            column = column.value,
+                            message = message
+                        };
+                    }
+                }
+            }
+        }
+        colon++;
+    }
+    return PositionedText { ok = false, file = "", line = 0, column = 0, message = text };
+}
+
+// diagnostic_related_text renders a second span in the same file, such as the
+// earlier declaration of a duplicate name. It returns "" when the span cannot
+// be read, so a caller can append it only when it is real.
+public fn diagnostic_related_text(string file, int line, int column, int span_length,
+    string note) -> string {
+    if (file == "" || line <= 0) {
+        return "";
+    }
+    string source = "";
+    match (try_read_file(file)) {
+        Failed(read_error) {
+            return "";
+        }
+        Ok(text) {
+            source = text;
+        }
+    }
+    DiagnosticLine source_line = diagnostic_line(source, line);
+    if (!source_line.found) {
+        return "";
+    }
+    int caret = column - 1;
+    if (caret < 0) {
+        caret = 0;
+    }
+    if (caret > length(source_line.text)) {
+        caret = length(source_line.text);
+    }
+    int markers = span_length;
+    if (markers < 1) {
+        markers = 1;
+    }
+    if (caret + markers > length(source_line.text)) {
+        markers = length(source_line.text) - caret;
+        if (markers < 1) {
+            markers = 1;
+        }
+    }
+    string number = diagnostic_decimal(line);
+    string padding = diagnostic_spaces(length(number));
+    string output = padding + " |\n";
+    output += number + " | " + source_line.text + "\n";
+    output += padding + " | " + diagnostic_spaces(caret) + diagnostic_markers(markers);
+    if (note != "") {
+        output += "\n" + padding + " = note: " + note;
+    }
+    return output;
+}

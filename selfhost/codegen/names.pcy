@@ -120,10 +120,12 @@ public fn array_push_function() -> string { return "pcy_rt_array_push"; }
 public fn map_length_function() -> string { return "pcy_rt_map_length"; }
 public fn string_length_function() -> string { return "pcy_rt_string_length"; }
 
-// substring_function, map_has_function, and read_file_function are the remaining
-// built-in operations, each of which is one runtime call.
+// substring_function, map_has_function, map_remove_function, and
+// read_file_function are the remaining built-in operations, each of which is one
+// runtime call.
 public fn substring_function() -> string { return "pcy_rt_substring"; }
 public fn map_has_function() -> string { return "pcy_rt_map_has"; }
+public fn map_remove_function() -> string { return "pcy_rt_map_remove"; }
 public fn read_file_function() -> string { return "pcy_rt_read_file"; }
 public fn try_read_file_function() -> string { return "pcy_rt_try_read_file"; }
 public fn try_write_file_function() -> string { return "pcy_rt_try_write_file"; }
@@ -168,6 +170,9 @@ public fn prelude_helper_name(int module, string builtin) -> string {
 // package exports.
 public fn string_at_function() -> string { return "pcy_rt_string_at"; }
 public fn array_new_function() -> string { return "pcy_rt_array_new"; }
+public fn array_literal_function() -> string { return "pcy_rt_array_literal"; }
+public fn array_slice_function() -> string { return "pcy_rt_array_slice"; }
+public fn map_keys_function() -> string { return "pcy_rt_map_keys"; }
 public fn array_at_function() -> string { return "pcy_rt_array_at"; }
 public fn map_new_function() -> string { return "pcy_rt_map_new"; }
 public fn map_set_function() -> string { return "pcy_rt_map_set"; }

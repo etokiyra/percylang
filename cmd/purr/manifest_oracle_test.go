@@ -9,19 +9,27 @@ import (
 	"strings"
 )
 
+type oracleDependency struct {
+	name    string
+	version string
+}
+
 type manifestOracle struct {
-	text       []byte
-	size       int
-	index      int
-	line       int
-	column     int
-	hasPackage bool
-	hasName    bool
-	hasVersion bool
-	name       string
-	version    string
-	failed     bool
-	error      string
+	text            []byte
+	size            int
+	index           int
+	line            int
+	column          int
+	hasPackage      bool
+	hasName         bool
+	hasVersion      bool
+	hasDependencies bool
+	inDependencies  bool
+	name            string
+	version         string
+	dependencies    []oracleDependency
+	failed          bool
+	error           string
 }
 
 func newManifestOracle(text []byte) *manifestOracle {
@@ -193,7 +201,7 @@ func (p *manifestOracle) scanKeyToken() string {
 	return string(p.text[start:p.index])
 }
 
-func (p *manifestOracle) parseHeader(packageSeen bool) {
+func (p *manifestOracle) parseHeader() {
 	startLine, startColumn := p.line, p.column
 	startIndex := p.index
 	p.advance()
@@ -222,16 +230,31 @@ func (p *manifestOracle) parseHeader(packageSeen bool) {
 		return
 	}
 	raw := string(p.text[startIndex:p.index])
-	if raw != "[package]" {
-		p.failAt(startLine, startColumn, "unexpected table "+oracleEcho([]byte(raw)))
+	if raw == "[package]" {
+		if p.hasPackage {
+			p.failAt(startLine, startColumn, "duplicate [package] table")
+			return
+		}
+		p.hasPackage = true
+		p.inDependencies = false
+		p.finishLine()
 		return
 	}
-	if packageSeen {
-		p.failAt(startLine, startColumn, "duplicate [package] table")
+	if raw == "[dependencies]" {
+		if !p.hasPackage {
+			p.failAt(startLine, startColumn, "unexpected table "+oracleEcho([]byte(raw)))
+			return
+		}
+		if p.hasDependencies {
+			p.failAt(startLine, startColumn, "duplicate [dependencies] table")
+			return
+		}
+		p.hasDependencies = true
+		p.inDependencies = true
+		p.finishLine()
 		return
 	}
-	p.hasPackage = true
-	p.finishLine()
+	p.failAt(startLine, startColumn, "unexpected table "+oracleEcho([]byte(raw)))
 }
 
 func (p *manifestOracle) parseString() (string, int, int, bool) {
@@ -323,7 +346,7 @@ func (p *manifestOracle) validateName(value string, line, column int) bool {
 	return true
 }
 
-func (p *manifestOracle) validateVersion(value string, line, column int) bool {
+func oracleVersionError(value string) string {
 	parts := 1
 	partLength := 0
 	emptyPart := false
@@ -342,8 +365,7 @@ func (p *manifestOracle) validateVersion(value string, line, column int) bool {
 		emptyPart = true
 	}
 	if parts != 3 || emptyPart {
-		p.failAt(line, column, "invalid version "+oracleEcho([]byte(value))+": expected MAJOR.MINOR.PATCH")
-		return false
+		return "expected MAJOR.MINOR.PATCH"
 	}
 	start := 0
 	for part := 0; part < 3; part++ {
@@ -353,28 +375,186 @@ func (p *manifestOracle) validateVersion(value string, line, column int) bool {
 		}
 		length := end - start
 		if length < 1 || length > 9 {
-			p.failAt(line, column, "invalid version "+oracleEcho([]byte(value))+
-				": a version part must have 1 to 9 digits")
-			return false
+			return "a version part must have 1 to 9 digits"
 		}
 		for index := start; index < end; index++ {
 			if !isOracleDigit(int(value[index])) {
-				p.failAt(line, column, "invalid version "+oracleEcho([]byte(value))+
-					": a version part must have 1 to 9 digits")
-				return false
+				return "a version part must have 1 to 9 digits"
 			}
 		}
 		if length > 1 && value[start] == 48 {
-			p.failAt(line, column, "invalid version "+oracleEcho([]byte(value))+
-				": a version part must not have a leading zero")
-			return false
+			return "a version part must not have a leading zero"
 		}
 		start = end + 1
+	}
+	return ""
+}
+
+func (p *manifestOracle) validateVersion(value string, line, column int) bool {
+	if reason := oracleVersionError(value); reason != "" {
+		p.failAt(line, column, "invalid version "+oracleEcho([]byte(value))+": "+reason)
+		return false
 	}
 	return true
 }
 
+func oracleRangeTokenError(token string) string {
+	if token == "*" {
+		return ""
+	}
+	if token == "" {
+		return "empty comparator"
+	}
+	version := token
+	if token[0] == 94 || token[0] == 126 {
+		version = token[1:]
+	} else if token[0] == 62 || token[0] == 60 {
+		if len(token) > 1 && token[1] == 61 {
+			version = token[2:]
+		} else {
+			version = token[1:]
+		}
+	} else if token[0] == 61 {
+		version = token[1:]
+	}
+	if version == "" {
+		return "missing version after comparator"
+	}
+	return oracleVersionError(version)
+}
+
+func oracleRangeError(value string) string {
+	if value == "*" {
+		return ""
+	}
+	if value == "" {
+		return "must not be empty"
+	}
+	index := 0
+	tokens := 0
+	for index < len(value) {
+		for index < len(value) && value[index] == 32 {
+			index++
+		}
+		if index >= len(value) {
+			break
+		}
+		start := index
+		for index < len(value) && value[index] != 32 {
+			index++
+		}
+		token := value[start:index]
+		if token == "*" {
+			return "the wildcard must be the whole range"
+		}
+		if reason := oracleRangeTokenError(token); reason != "" {
+			return reason
+		}
+		tokens++
+	}
+	if tokens == 0 {
+		return "must not be empty"
+	}
+	return ""
+}
+
+func (p *manifestOracle) validateDependencyRange(value string, line, column int) bool {
+	if reason := oracleRangeError(value); reason != "" {
+		p.failAt(line, column, "invalid version range "+oracleEcho([]byte(value))+": "+reason)
+		return false
+	}
+	return true
+}
+
+func (p *manifestOracle) validateDependencyName(value string, line, column int) bool {
+	if len(value) == 0 {
+		p.failAt(line, column, "invalid dependency name "+oracleEcho([]byte(value))+": must not be empty")
+		return false
+	}
+	if len(value) > 64 {
+		p.failAt(line, column, "invalid dependency name "+oracleEcho([]byte(value))+": must be at most 64 bytes")
+		return false
+	}
+	if !isOracleLower(int(value[0])) {
+		p.failAt(line, column, "invalid dependency name "+oracleEcho([]byte(value))+": must start with a lowercase letter")
+		return false
+	}
+	for index := 1; index < len(value); index++ {
+		character := int(value[index])
+		if !(isOracleLower(character) || isOracleDigit(character) || character == 95 || character == 45) {
+			p.failAt(line, column, "invalid dependency name "+oracleEcho([]byte(value))+
+				": may contain only lowercase letters, digits, _ and -")
+			return false
+		}
+	}
+	last := int(value[len(value)-1])
+	if last == 45 || last == 95 {
+		p.failAt(line, column, "invalid dependency name "+oracleEcho([]byte(value))+": must not end with - or _")
+		return false
+	}
+	return true
+}
+
+func (p *manifestOracle) findDependency(name string) int {
+	for index, dependency := range p.dependencies {
+		if dependency.name == name {
+			return index
+		}
+	}
+	return -1
+}
+
+func (p *manifestOracle) parseDependencyEntry() {
+	startLine, startColumn := p.line, p.column
+	if p.atEnd() || !isOracleLetter(p.peek()) {
+		p.failAt(startLine, startColumn, "expected dependency name")
+		return
+	}
+	name := p.scanKeyToken()
+	if p.findDependency(name) >= 0 {
+		p.failAt(startLine, startColumn, "duplicate dependency "+oracleEcho([]byte(name)))
+		return
+	}
+	p.skipSpace()
+	if p.peek() != 61 {
+		if p.peek() == 13 && p.peekNext() != 10 {
+			p.failHere("stray carriage return")
+		} else {
+			p.failHere("expected = after key " + name)
+		}
+		return
+	}
+	p.advance()
+	p.skipSpace()
+	if p.peek() != 34 {
+		if p.peek() == 13 && p.peekNext() != 10 {
+			p.failHere("stray carriage return")
+		} else {
+			p.failHere("expected a string value for " + name)
+		}
+		return
+	}
+	version, versionLine, versionColumn, ok := p.parseString()
+	if !ok {
+		return
+	}
+	if !p.finishLine() {
+		return
+	}
+	if !p.validateDependencyName(name, startLine, startColumn) {
+		return
+	}
+	if !p.validateDependencyRange(version, versionLine, versionColumn) {
+		return
+	}
+	p.dependencies = append(p.dependencies, oracleDependency{name: name, version: version})
+}
+
 func (p *manifestOracle) parseEntry() {
+	if p.inDependencies {
+		p.parseDependencyEntry()
+		return
+	}
 	startLine, startColumn := p.line, p.column
 	isName, isVersion := false, false
 	if p.startsWith("name") && !p.hasKeyContinuation(4) {
@@ -448,7 +628,7 @@ func (p *manifestOracle) parseEntry() {
 	}
 }
 
-func oracleParseManifest(text []byte) (string, string, string) {
+func oracleParseFullManifest(text []byte) (string, string, []oracleDependency, string) {
 	p := newManifestOracle(text)
 	for !p.failed && !p.hasPackage {
 		if p.atEnd() {
@@ -459,7 +639,7 @@ func oracleParseManifest(text []byte) (string, string, string) {
 			} else if p.index != startIndex {
 				p.failAt(startLine, startColumn, "expected [package]")
 			} else if p.peek() == 91 {
-				p.parseHeader(false)
+				p.parseHeader()
 			} else {
 				p.failAt(startLine, startColumn, "expected [package]")
 			}
@@ -471,7 +651,7 @@ func oracleParseManifest(text []byte) (string, string, string) {
 		} else if p.index != startIndex {
 			p.failAt(startLine, startColumn, "expected key name or version")
 		} else if p.peek() == 91 {
-			p.parseHeader(true)
+			p.parseHeader()
 		} else {
 			p.parseEntry()
 		}
@@ -486,7 +666,12 @@ func oracleParseManifest(text []byte) (string, string, string) {
 		}
 	}
 	if p.failed {
-		return "", "", p.error
+		return "", "", nil, p.error
 	}
-	return p.name, p.version, ""
+	return p.name, p.version, p.dependencies, ""
+}
+
+func oracleParseManifest(text []byte) (string, string, string) {
+	name, version, _, message := oracleParseFullManifest(text)
+	return name, version, message
 }

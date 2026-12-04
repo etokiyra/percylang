@@ -67,8 +67,8 @@ fn check_expression(Checker checker, Expr expression, Scope scope) -> TypeResult
         VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) {
             return check_variant_literal(checker, node_id, type_ref, variant, open_brace, fields, field_count, scope);
         }
-        NewArray(node_id, at, element, length) {
-            return check_new_array(checker, element, length, scope);
+        NewArray(node_id, at, element, length, elements, element_count, literal) {
+            return check_new_array(checker, element, length, elements, element_count, literal, scope);
         }
         NewMap(node_id, at, map_type) {
             return check_new_map(checker, map_type);
@@ -129,8 +129,18 @@ fn check_identifier(Checker checker, int node_id, Token token, Scope scope) -> T
         Absent {
         }
     }
+    string candidate = name_candidate(checker, scope, token.text);
+    if (candidate != "") {
+        return TypeResult.Failed {
+            error = error_at_suggestion(checker, ErrorKind.UndefinedName,
+                position_of_token(token), length(token.text),
+                "undefined name " + quoted(token.text), candidate)
+        };
+    }
     return TypeResult.Failed {
-        error = error_at(checker, ErrorKind.UndefinedName, position_of_token(token), "undefined name " + quoted(token.text))
+        error = error_at_span(checker, ErrorKind.UndefinedName,
+            position_of_token(token), length(token.text),
+            "undefined name " + quoted(token.text))
     };
 }
 
@@ -456,7 +466,7 @@ fn assignable_type(Checker checker, Expr expression, Scope scope) -> TypeResult 
         Call(node_id, open_paren, callee, arguments, argument_count) { return cannot_assign(checker, expression); }
         StructLiteral(node_id, type_ref, open_brace, fields, field_count) { return cannot_assign(checker, expression); }
         VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) { return cannot_assign(checker, expression); }
-        NewArray(node_id, at, element, length) { return cannot_assign(checker, expression); }
+        NewArray(node_id, at, element, length, elements, element_count, literal) { return cannot_assign(checker, expression); }
         NewMap(node_id, at, map_type) { return cannot_assign(checker, expression); }
     }
 }
@@ -505,7 +515,7 @@ fn check_member(Checker checker, int member_node_id, Token dot, Expr receiver, T
         Member(node_id, receiver_dot, receiver_value, receiver_member) { }
         StructLiteral(node_id, type_ref, open_brace, fields, field_count) { }
         VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) { }
-        NewArray(node_id, at, element, length) { }
+        NewArray(node_id, at, element, length, elements, element_count, literal) { }
         NewMap(node_id, at, map_type) { }
         Index(node_id, bracket, target, index) { }
     }
@@ -675,6 +685,15 @@ fn check_call(Checker checker, Token open_paren, Expr callee, Expr[] arguments, 
     if (function.builtin == BuiltinKind.MapHas) {
         return check_map_has_call(checker, open_paren, arguments, argument_count, function, scope);
     }
+    if (function.builtin == BuiltinKind.MapRemove) {
+        return check_map_has_call(checker, open_paren, arguments, argument_count, function, scope);
+    }
+    if (function.builtin == BuiltinKind.ArraySlice) {
+        return check_array_slice_call(checker, open_paren, arguments, argument_count, scope);
+    }
+    if (function.builtin == BuiltinKind.IterItems) {
+        return check_iter_items_call(checker, open_paren, arguments, argument_count, scope);
+    }
     if (function.builtin == BuiltinKind.Substring) {
         return check_substring_call(checker, open_paren, arguments, argument_count, function, scope);
     }
@@ -771,8 +790,18 @@ fn resolve_callee(Checker checker, Expr callee, Scope scope) -> FunctionResult {
                 Absent {
                 }
             }
+            string candidate = function_name_candidate(checker, identifier.text);
+            if (candidate != "") {
+                return FunctionResult.Failed {
+                    error = error_at_suggestion(checker, ErrorKind.UndefinedName,
+                        position_of_token(identifier), length(identifier.text),
+                        "undefined function " + quoted(identifier.text), candidate)
+                };
+            }
             return FunctionResult.Failed {
-                error = error_at(checker, ErrorKind.UndefinedName, position_of_token(identifier), "undefined function " + quoted(identifier.text))
+                error = error_at_span(checker, ErrorKind.UndefinedName,
+                    position_of_token(identifier), length(identifier.text),
+                    "undefined function " + quoted(identifier.text))
             };
         }
         Integer(node_id, token) { return cannot_call(checker, callee); }
@@ -786,7 +815,7 @@ fn resolve_callee(Checker checker, Expr callee, Scope scope) -> FunctionResult {
         Member(node_id, dot, receiver, member) { return cannot_call(checker, callee); }
         StructLiteral(node_id, type_ref, open_brace, fields, field_count) { return cannot_call(checker, callee); }
         VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) { return cannot_call(checker, callee); }
-        NewArray(node_id, at, element, length) { return cannot_call(checker, callee); }
+        NewArray(node_id, at, element, length, elements, element_count, literal) { return cannot_call(checker, callee); }
         NewMap(node_id, at, map_type) { return cannot_call(checker, callee); }
         Index(node_id, bracket, target, index) { return cannot_call(checker, callee); }
     }
@@ -857,7 +886,7 @@ fn check_variadic_call(Checker checker, Token open_paren, Expr[] arguments, int 
 }
 
 // check_new_array checks an array creation expression, "new Element[length]".
-fn check_new_array(Checker checker, TypeRef element_ref, Expr length, Scope scope) -> TypeResult {
+fn check_new_array(Checker checker, TypeRef element_ref, Expr length, Expr[] elements, int element_count, bool literal, Scope scope) -> TypeResult {
     TypeResult element_result = resolve_type(checker, element_ref);
     if (!type_ok(element_result)) {
         return element_result;
@@ -867,6 +896,26 @@ fn check_new_array(Checker checker, TypeRef element_ref, Expr length, Scope scop
         return TypeResult.Failed {
             error = error_at(checker, ErrorKind.InvalidType, type_position(element_ref), "array element type cannot be void")
         };
+    }
+
+    if (literal) {
+        int index = 0;
+        while (index < element_count) {
+            TypeResult element_value_result = check_expr(checker, elements[index], scope);
+            if (!type_ok(element_value_result)) {
+                return element_value_result;
+            }
+            OptionalError mismatch = require_same_type(checker, ErrorKind.TypeMismatch, type_value(element_value_result), element, expr_position(elements[index]), "array literal element");
+            match (mismatch) {
+                Present(error) {
+                    return TypeResult.Failed { error = error };
+                }
+                Absent {
+                }
+            }
+            index++;
+        }
+        return TypeResult.Ok { type = array_type(element) };
     }
 
     TypeResult length_result = check_expr(checker, length, scope);
@@ -988,6 +1037,66 @@ fn check_map_has_call(Checker checker, Token open_paren, Expr[] arguments, int a
         };
     }
     return TypeResult.Ok { type = primitive_type(TypeKind.Bool, "bool") };
+}
+
+// check_array_slice_call checks the parser's "array[start..end]" lowering. It
+// takes an array and two int bounds and returns a fresh array of the same type.
+fn check_array_slice_call(Checker checker, Token open_paren, Expr[] arguments, int argument_count, Scope scope) -> TypeResult {
+    if (argument_count != 3) {
+        return TypeResult.Failed {
+            error = error_at(checker, ErrorKind.BadCall, position_of_token(open_paren), "array slice expects 3 arguments, got " + decimal(argument_count))
+        };
+    }
+
+    TypeResult array_result = check_expr(checker, arguments[0], scope);
+    if (!type_ok(array_result)) {
+        return array_result;
+    }
+    Type array_type_value = type_value(array_result);
+    if (!is_array(array_type_value)) {
+        return TypeResult.Failed {
+            error = error_at(checker, ErrorKind.TypeMismatch, expr_position(arguments[0]), "an array slice requires an array, found " + type_string(array_type_value))
+        };
+    }
+
+    int index = 1;
+    while (index < 3) {
+        TypeResult bound_result = check_expr(checker, arguments[index], scope);
+        if (!type_ok(bound_result)) {
+            return bound_result;
+        }
+        if (type_value(bound_result).kind != TypeKind.Int) {
+            return TypeResult.Failed {
+                error = error_at(checker, ErrorKind.TypeMismatch, expr_position(arguments[index]), "array slice bound must be int, found " + type_string(type_value(bound_result)))
+            };
+        }
+        index++;
+    }
+    return TypeResult.Ok { type = array_type_value };
+}
+
+// check_iter_items_call checks the parser's for-in collection lowering. An
+// array is returned unchanged; a map yields a fresh array of its keys.
+fn check_iter_items_call(Checker checker, Token open_paren, Expr[] arguments, int argument_count, Scope scope) -> TypeResult {
+    if (argument_count != 1) {
+        return TypeResult.Failed {
+            error = error_at(checker, ErrorKind.BadCall, position_of_token(open_paren), "function " + quoted("$iter_items") + " expects 1 argument, got " + decimal(argument_count))
+        };
+    }
+    TypeResult argument_result = check_expr(checker, arguments[0], scope);
+    if (!type_ok(argument_result)) {
+        return argument_result;
+    }
+    Type argument = type_value(argument_result);
+    if (is_array(argument)) {
+        return TypeResult.Ok { type = argument };
+    }
+    if (is_map(argument)) {
+        return TypeResult.Ok { type = array_type(key_of(argument)) };
+    }
+    return TypeResult.Failed {
+        error = error_at(checker, ErrorKind.TypeMismatch, expr_position(arguments[0]), "for-in requires an array or a map, found " + type_string(argument))
+    };
 }
 
 // check_push_call checks a call to the built-in push, which appends one value to
@@ -1183,7 +1292,7 @@ public fn describe_expression(Expr expression) -> string {
         VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) {
             return "a variant literal";
         }
-        NewArray(node_id, at, element, length) {
+        NewArray(node_id, at, element, length, elements, element_count, literal) {
             return "an array creation";
         }
         NewMap(node_id, at, map_type) {

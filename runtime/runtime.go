@@ -71,6 +71,12 @@ const (
 	// ArrayNewFunction allocates a zero-initialized array.
 	ArrayNewFunction = "pcy_rt_array_new"
 
+	// ArrayLiteralFunction copies listed elements into a fresh array.
+	ArrayLiteralFunction = "pcy_rt_array_literal"
+
+	// ArraySliceFunction copies an array range into a fresh array.
+	ArraySliceFunction = "pcy_rt_array_slice"
+
 	// ArrayAtFunction returns a bounds-checked pointer to an array element.
 	ArrayAtFunction = "pcy_rt_array_at"
 
@@ -98,6 +104,12 @@ const (
 
 	// MapHasFunction reports whether a map contains a key.
 	MapHasFunction = "pcy_rt_map_has"
+
+	// MapRemoveFunction deletes a map entry and reports whether it existed.
+	MapRemoveFunction = "pcy_rt_map_remove"
+
+	// MapKeysFunction copies a map's keys into a fresh string array.
+	MapKeysFunction = "pcy_rt_map_keys"
 
 	// MapLengthFunction returns the number of entries in a map.
 	MapLengthFunction = "pcy_rt_map_length"

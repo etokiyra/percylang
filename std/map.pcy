@@ -1,0 +1,156 @@
+// std/map.pcy - collection helpers for string-keyed maps.
+//
+// This module is part of the standard library and is licensed MIT. Percy has
+// no generics, so the helpers are named by value type: the int and string
+// families follow the same rules. Key-only helpers iterate the map, so their
+// order is deliberately unspecified; the sorted variants provide a stable
+// bytewise order for display and comparison. Merge and copy always return a
+// fresh map, so results never alias their inputs.
+
+// compare_string orders two strings bytewise.
+fn compare_string(string left, string right) -> int {
+    int limit = length(left);
+    if (length(right) < limit) {
+        limit = length(right);
+    }
+    int index = 0;
+    while (index < limit) {
+        if (left[index] < right[index]) {
+            return -1;
+        }
+        if (left[index] > right[index]) {
+            return 1;
+        }
+        index++;
+    }
+    if (length(left) < length(right)) {
+        return -1;
+    }
+    if (length(left) > length(right)) {
+        return 1;
+    }
+    return 0;
+}
+
+fn sorted(string[] values) -> string[] {
+    string[] result = new string[length(values)];
+    int index = 0;
+    while (index < length(values)) {
+        result[index] = values[index];
+        index++;
+    }
+    index = 1;
+    while (index < length(result)) {
+        string current = result[index];
+        int position = index - 1;
+        while (position >= 0 && compare_string(result[position], current) > 0) {
+            result[position + 1] = result[position];
+            position--;
+        }
+        result[position + 1] = current;
+        index++;
+    }
+    return result;
+}
+
+// get_or_int returns the value at key, or fallback when the key is absent.
+public fn get_or_int(map[string]int values, string key, int fallback) -> int {
+    if (has(values, key)) {
+        return values[key];
+    }
+    return fallback;
+}
+
+// get_or_string returns the value at key, or fallback when the key is absent.
+public fn get_or_string(map[string]string values, string key, string fallback) -> string {
+    if (has(values, key)) {
+        return values[key];
+    }
+    return fallback;
+}
+
+// keys_int returns the map's keys in unspecified order.
+public fn keys_int(map[string]int values) -> string[] {
+    string[] result = new string[0];
+    for (string key in values) {
+        push(result, key);
+    }
+    return result;
+}
+
+// keys_string returns the map's keys in unspecified order.
+public fn keys_string(map[string]string values) -> string[] {
+    string[] result = new string[0];
+    for (string key in values) {
+        push(result, key);
+    }
+    return result;
+}
+
+// sorted_keys_int returns the map's keys sorted bytewise ascending.
+public fn sorted_keys_int(map[string]int values) -> string[] {
+    return sorted(keys_int(values));
+}
+
+// sorted_keys_string returns the map's keys sorted bytewise ascending.
+public fn sorted_keys_string(map[string]string values) -> string[] {
+    return sorted(keys_string(values));
+}
+
+// values_int returns the map's values in unspecified order.
+public fn values_int(map[string]int values) -> int[] {
+    int[] result = new int[length(values)];
+    int index = 0;
+    for (string key in values) {
+        result[index] = values[key];
+        index++;
+    }
+    return result;
+}
+
+// values_string returns the map's values in unspecified order.
+public fn values_string(map[string]string values) -> string[] {
+    string[] result = new string[length(values)];
+    int index = 0;
+    for (string key in values) {
+        result[index] = values[key];
+        index++;
+    }
+    return result;
+}
+
+// merge_int returns a fresh map with left's entries, then right's; a key in
+// both keeps right's value.
+public fn merge_int(map[string]int left, map[string]int right) -> map[string]int {
+    map[string]int result = new map[string]int;
+    for (string key in left) {
+        result[key] = left[key];
+    }
+    for (string key in right) {
+        result[key] = right[key];
+    }
+    return result;
+}
+
+// merge_string returns a fresh map with left's entries, then right's; a key
+// in both keeps right's value.
+public fn merge_string(map[string]string left, map[string]string right) -> map[string]string {
+    map[string]string result = new map[string]string;
+    for (string key in left) {
+        result[key] = left[key];
+    }
+    for (string key in right) {
+        result[key] = right[key];
+    }
+    return result;
+}
+
+// copy_int returns a fresh map with the same entries.
+public fn copy_int(map[string]int values) -> map[string]int {
+    return merge_int(values, new map[string]int);
+}
+
+// copy_string returns a fresh map with the same entries.
+public fn copy_string(map[string]string values) -> map[string]string {
+    return merge_string(values, new map[string]string);
+}

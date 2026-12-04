@@ -41,6 +41,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <errno.h>
 
 #if defined(__linux__)
 extern long syscall(long number, ...);
@@ -177,6 +178,23 @@ typedef struct pcy_array {
 pcy_array *pcy_rt_array_new(int64_t length, int64_t element_size);
 
 /*
+ * Allocates an array of length elements and copies the caller's element data
+ * into it. elements points to length * element_size readable bytes; a zero
+ * length may pass NULL. The result has the same identity and bounds-checked
+ * access as one made by pcy_rt_array_new. An invalid size or length is a fatal
+ * runtime error.
+ */
+pcy_array *pcy_rt_array_literal(int64_t length, int64_t element_size, const void *elements);
+
+/*
+ * Copies the half-open element range [start, end) of array into a fresh array
+ * and returns it. The range must satisfy 0 <= start <= end <= length; otherwise
+ * the call is a fatal runtime error. A null array is also fatal. The copy is
+ * independent, so mutating either array does not affect the other.
+ */
+pcy_array *pcy_rt_array_slice(const pcy_array *array, int64_t start, int64_t end);
+
+/*
  * Returns a pointer to the element at index. The index is checked against the
  * array length; a negative or out-of-range index, or a null array reference, is
  * a fatal runtime error rather than undefined behavior.
@@ -281,6 +299,22 @@ void *pcy_rt_map_at(const pcy_map *map, const pcy_string *key);
 bool pcy_rt_map_has(const pcy_map *map, const pcy_string *key);
 
 /*
+ * Deletes key from the map when present and reports whether it deleted an
+ * entry. A missing key is not an error. The table is rebuilt from its surviving
+ * entries, so it stays free of tombstones; capacity does not shrink. A null map
+ * reference is a fatal runtime error.
+ */
+bool pcy_rt_map_remove(pcy_map *map, const pcy_string *key);
+
+/*
+ * Returns a fresh array holding the map's keys. The order is unspecified but
+ * deterministic for a given table state; the keys are the map's own retained
+ * string references, so their contents are not copied. A null map reference is
+ * a fatal runtime error.
+ */
+pcy_array *pcy_rt_map_keys(const pcy_map *map);
+
+/*
  * Returns the number of entries in the map.
  */
 int64_t pcy_rt_map_length(const pcy_map *map);
@@ -351,6 +385,9 @@ static inline void pcy_rt_raw_zero(int64_t address, int64_t size) {
 static inline int64_t pcy_rt_syscall(int64_t number, int64_t a, int64_t b, int64_t c, int64_t d, int64_t e, int64_t f) {
 #if defined(__linux__)
     long result = syscall((long)number, (long)a, (long)b, (long)c, (long)d, (long)e, (long)f);
+    if (result == -1) {
+        return -(int64_t)errno;
+    }
     return (int64_t)result;
 #else
     (void)number; (void)a; (void)b; (void)c; (void)d; (void)e; (void)f;

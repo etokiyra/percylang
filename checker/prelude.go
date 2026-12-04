@@ -315,7 +315,18 @@ func expressionUsesCallee(expression parser.Expr, calleeName string) bool {
 			}
 		}
 	case *parser.NewArrayExpr:
-		return e != nil && expressionUsesCallee(e.Length, calleeName)
+		if e == nil {
+			return false
+		}
+		if e.Literal {
+			for _, element := range e.Elements {
+				if expressionUsesCallee(element, calleeName) {
+					return true
+				}
+			}
+			return false
+		}
+		return expressionUsesCallee(e.Length, calleeName)
 	case *parser.IndexExpr:
 		return e != nil && (expressionUsesCallee(e.Target, calleeName) || expressionUsesCallee(e.Index, calleeName))
 	}

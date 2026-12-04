@@ -1,0 +1,59 @@
+fn sum(int[] values) -> int {
+    int total = 0;
+    for (int value in values) {
+        total += value;
+    }
+    return total;
+}
+
+fn main() {
+    int[] values = new int[5];
+    for (int i = 0; i < 5; i++) {
+        values[i] = i + 1;
+    }
+    print(sum(values));
+
+    string[] words = new string[0];
+    push(words, "a");
+    push(words, "bb");
+    push(words, "ccc");
+    string joined = "";
+    for (string word in words) {
+        if (word == "bb") {
+            continue;
+        }
+        joined += word;
+        if (length(joined) > 4) {
+            break;
+        }
+    }
+    print(joined);
+
+    int[][] grid = new int[][2];
+    grid[0] = new int[2];
+    grid[1] = new int[1];
+    grid[0][0] = 1;
+    grid[0][1] = 2;
+    grid[1][0] = 3;
+    int nested = 0;
+    for (int[] row in grid) {
+        for (int cell in row) {
+            nested += cell;
+        }
+    }
+    print(nested);
+
+    int empty = 0;
+    int[] none = new int[0];
+    for (int value in none) {
+        empty += value;
+    }
+    print(empty);
+
+    int assigned = 0;
+    for (int value in values) {
+        value = value * 2;
+        assigned += value;
+    }
+    print(assigned, values[0]);
+}

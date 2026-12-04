@@ -1,0 +1,40 @@
+// Map lookup benchmark: build a string-keyed int map, then time hits and
+// misses with the monotonic clock. Run it with both toolchain builds to
+// compare runtime implementations.
+//
+//   purr run tools/bench/map_lookup.pcy
+
+import "std/net.pcy";
+import "std/string.pcy";
+
+fn main() {
+    int count = 4000;
+    map[string]int values = new map[string]int;
+    int index = 0;
+    while (index < count) {
+        values["key" + int_to_string(index)] = index;
+        index++;
+    }
+
+    int started = net_now_millis();
+    int total = 0;
+    index = 0;
+    while (index < count) {
+        total += values["key" + int_to_string(index)];
+        index++;
+    }
+    int hits = net_now_millis() - started;
+    print("hits_ms", hits, "total", total);
+
+    started = net_now_millis();
+    int found = 0;
+    index = 0;
+    while (index < count) {
+        if (has(values, "missing" + int_to_string(index))) {
+            found++;
+        }
+        index++;
+    }
+    int misses = net_now_millis() - started;
+    print("misses_ms", misses, "found", found);
+}

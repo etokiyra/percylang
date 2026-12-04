@@ -238,6 +238,12 @@ func builtinKindName(kind checker.BuiltinKind) string {
 		return "Syscall"
 	case checker.BuiltinMapHas:
 		return "MapHas"
+	case checker.BuiltinMapRemove:
+		return "MapRemove"
+	case checker.BuiltinArraySlice:
+		return "ArraySlice"
+	case checker.BuiltinIterItems:
+		return "IterItems"
 	case checker.BuiltinSubstring:
 		return "Substring"
 	case checker.BuiltinIntFromByte:
@@ -442,7 +448,13 @@ func (p *referenceModelPrinter) expression(moduleIndex int, expression parser.Ex
 		}
 	case *parser.NewArrayExpr:
 		p.typeRef(moduleIndex, node.Element)
-		p.expression(moduleIndex, node.Length)
+		if node.Literal {
+			for _, element := range node.Elements {
+				p.expression(moduleIndex, element)
+			}
+		} else {
+			p.expression(moduleIndex, node.Length)
+		}
 	case *parser.NewMapExpr:
 		p.typeRef(moduleIndex, node.Map)
 	case *parser.IndexExpr:

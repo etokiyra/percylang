@@ -1,0 +1,63 @@
+import "std/array.pcy";
+
+fn show_int(int[] values) {
+    int index = 0;
+    while (index < length(values)) {
+        print(values[index]);
+        index++;
+    }
+    print("--");
+}
+
+fn show_string(string[] values) {
+    int index = 0;
+    while (index < length(values)) {
+        print(values[index]);
+        index++;
+    }
+    print("--");
+}
+
+fn main() {
+    int[] empty = new int[0];
+    print(contains_int(empty, 1));
+    print(index_of_int(empty, 1));
+    print(sum_int(empty));
+    show_int(reverse_int(empty));
+    show_int(concat_int(empty, empty));
+
+    int[] values = new int[] { 3, -1, 4, -1, 5 };
+    print(contains_int(values, 4));
+    print(contains_int(values, 9));
+    print(index_of_int(values, -1));
+    print(index_of_int(values, 9));
+    print(sum_int(values));
+    show_int(reverse_int(values));
+
+    int[] copied = copy_int(values);
+    copied[0] = 99;
+    print(values[0]);
+    print(copied[0]);
+
+    int[] joined = concat_int(values, new int[] { 7, 8 });
+    show_int(joined);
+    joined[0] = 42;
+    print(values[0]);
+
+    print(length(concat_int(empty, values)));
+    print(length(concat_int(values, empty)));
+
+    string[] names = new string[] { "a", "", "b", "a" };
+    print(contains_string(names, ""));
+    print(contains_string(names, "z"));
+    print(index_of_string(names, "a"));
+    print(index_of_string(names, "z"));
+    show_string(reverse_string(names));
+    show_string(concat_string(names, new string[] { "c" }));
+
+    string[] copied_names = copy_string(names);
+    copied_names[0] = "changed";
+    print(names[0]);
+    print(copied_names[0]);
+    show_string(concat_string(new string[0], new string[0]));
+}

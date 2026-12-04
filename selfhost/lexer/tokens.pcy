@@ -38,6 +38,7 @@ public enum TokenKind {
     Else,
     While,
     For,
+    In,
     Break,
     Continue,
     Return,
@@ -100,6 +101,7 @@ public enum TokenKind {
     RBracket,
     Comma,
     Dot,
+    DotDot,
     Semicolon,
     Colon
 }
@@ -151,6 +153,7 @@ public fn kind_name(TokenKind kind) -> string {
         Else { return "Else"; }
         While { return "While"; }
         For { return "For"; }
+        In { return "In"; }
         Break { return "Break"; }
         Continue { return "Continue"; }
         Return { return "Return"; }
@@ -205,6 +208,7 @@ public fn kind_name(TokenKind kind) -> string {
         RBracket { return "RBracket"; }
         Comma { return "Comma"; }
         Dot { return "Dot"; }
+        DotDot { return "DotDot"; }
         Semicolon { return "Semicolon"; }
         Colon { return "Colon"; }
     }

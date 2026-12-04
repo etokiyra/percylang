@@ -13,7 +13,7 @@ package main
 // The C compiler is the one the environment selects (CC), so running the suite
 // under GCC and under Clang checks both, exactly as the program tests do.
 //
-// The nine top-level fixtures are single file. The modules/ fixture is a
+// The top-level fixtures are single file. The modules/ fixture is a
 // module-loader case and is not part of this list, because the Percy backend has
 // no module loader yet. Every top-level fixture is generated, compiled, and run;
 // there is no unimplemented expression kind left to block one.
@@ -28,9 +28,9 @@ import (
 	"percy/codegen"
 )
 
-// fixtureNames lists the nine top-level fixtures under tests/, in a stable order.
+// fixtureNames lists the top-level fixtures under tests/, in a stable order.
 func fixtureNames() []string {
-	return []string{"hello", "fizzbuzz", "math", "room", "strings", "arrays", "variants", "maps", "lexer_proof"}
+	return []string{"hello", "fizzbuzz", "math", "room", "strings", "arrays", "variants", "maps", "lexer_proof", "remove", "foreach", "array_literal", "slice", "map_iter", "string_field", "string_map"}
 }
 
 // TestPercyFixturesThroughPercyBackend compiles every fixture with the Percy

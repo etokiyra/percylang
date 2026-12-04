@@ -1,0 +1,423 @@
+// std/bigint.pcy - unsigned big integers for public-key verification.
+//
+// Values are normalized little-endian arrays of 24-bit limbs (base 2^24), so
+// every limb fits comfortably in a signed 64-bit int and schoolbook products
+// cannot overflow. Only the operations RSA signature verification needs are
+// provided: comparison, subtraction, byte conversion, and modular
+// exponentiation through Montgomery multiplication. The modulus must be odd,
+// which RSA moduli always are.
+
+fn big_base_mask() -> int {
+    return 16777215;
+}
+
+fn big_base() -> int {
+    return 16777216;
+}
+
+fn big_normalize(int[] value) -> int[] {
+    int size = length(value);
+    while (size > 1 && value[size - 1] == 0) {
+        size--;
+    }
+    if (size == length(value)) {
+        return value;
+    }
+    int[] result = new int[size];
+    int index = 0;
+    while (index < size) {
+        result[index] = value[index];
+        index++;
+    }
+    return result;
+}
+
+// big_from_bytes reads a big-endian byte string.
+public fn big_from_bytes(byte[] data) -> int[] {
+    int limbs = (length(data) + 2) / 3;
+    int[] result = new int[limbs];
+    int index = length(data);
+    int limb = 0;
+    while (index > 0) {
+        int group = 0;
+        int multiplier = 1;
+        int count = 0;
+        while (index > 0 && count < 3) {
+            index--;
+            group = group + int_from_byte(data[index]) * multiplier;
+            multiplier = multiplier * 256;
+            count++;
+        }
+        result[limb] = group;
+        limb++;
+    }
+    return big_normalize(result);
+}
+
+// big_to_bytes writes value as exactly size big-endian bytes, left-padded.
+public fn big_to_bytes(int[] value, int size) -> byte[] {
+    int[] normalized = big_normalize(value);
+    int total = length(normalized) * 3;
+    byte[] full = new byte[total];
+    int index = 0;
+    while (index < length(normalized)) {
+        int limb = normalized[index];
+        full[total - 1 - index * 3] = byte_from_int(limb & 255);
+        full[total - 2 - index * 3] = byte_from_int((limb >> 8) & 255);
+        full[total - 3 - index * 3] = byte_from_int((limb >> 16) & 255);
+        index++;
+    }
+    byte[] result = new byte[size];
+    if (size >= total) {
+        int offset = size - total;
+        index = 0;
+        while (index < total) {
+            result[offset + index] = full[index];
+            index++;
+        }
+    } else {
+        index = 0;
+        while (index < size) {
+            result[index] = full[total - size + index];
+            index++;
+        }
+    }
+    return result;
+}
+
+public fn big_compare(int[] left, int[] right) -> int {
+    int[] a = big_normalize(left);
+    int[] b = big_normalize(right);
+    if (length(a) < length(b)) {
+        return -1;
+    }
+    if (length(a) > length(b)) {
+        return 1;
+    }
+    int index = length(a) - 1;
+    while (index >= 0) {
+        if (a[index] < b[index]) {
+            return -1;
+        }
+        if (a[index] > b[index]) {
+            return 1;
+        }
+        index--;
+    }
+    return 0;
+}
+
+public fn big_is_zero(int[] value) -> bool {
+    int[] normalized = big_normalize(value);
+    return length(normalized) == 0 || (length(normalized) == 1 && normalized[0] == 0);
+}
+
+// big_is_less compares two big-endian byte strings.
+public fn big_is_less(byte[] left, byte[] right) -> bool {
+    return big_compare(big_from_bytes(left), big_from_bytes(right)) < 0;
+}
+
+fn big_sub(int[] left, int[] right) -> int[] {
+    int[] result = new int[length(left)];
+    int borrow = 0;
+    int index = 0;
+    while (index < length(left)) {
+        int rhs = 0;
+        if (index < length(right)) {
+            rhs = right[index];
+        }
+        int value = left[index] - rhs - borrow;
+        if (value < 0) {
+            value = value + big_base();
+            borrow = 1;
+        } else {
+            borrow = 0;
+        }
+        result[index] = value;
+        index++;
+    }
+    return big_normalize(result);
+}
+
+fn big_double_mod(int[] value, int[] modulus) -> int[] {
+    int[] doubled = new int[length(value) + 1];
+    int carry = 0;
+    int index = 0;
+    while (index < length(value)) {
+        int item = value[index] * 2 + carry;
+        doubled[index] = item & big_base_mask();
+        carry = item >> 24;
+        index++;
+    }
+    doubled[length(value)] = carry;
+    int[] result = big_normalize(doubled);
+    if (big_compare(result, modulus) >= 0) {
+        result = big_sub(result, modulus);
+    }
+    return result;
+}
+
+// big_montgomery_inverse returns -value^-1 mod 2^24 for an odd value.
+fn big_montgomery_inverse(int value) -> int {
+    int inverse = value;
+    int round = 0;
+    while (round < 4) {
+        int product = (value * inverse) & big_base_mask();
+        inverse = (inverse * ((2 - product) & big_base_mask())) & big_base_mask();
+        round++;
+    }
+    return (big_base() - inverse) & big_base_mask();
+}
+
+fn big_montgomery_mul(int[] left, int[] right, int[] modulus, int negative_inverse) -> int[] {
+    int mask = big_base_mask();
+    int size = length(modulus);
+    int[] temporary = new int[size + 2];
+    int index = 0;
+    while (index < size) {
+        int left_limb = 0;
+        if (index < length(left)) {
+            left_limb = left[index];
+        }
+        int carry = 0;
+        int position = 0;
+        while (position < size) {
+            int right_limb = 0;
+            if (position < length(right)) {
+                right_limb = right[position];
+            }
+            int sum = temporary[position] + left_limb * right_limb + carry;
+            temporary[position] = sum & mask;
+            carry = sum >> 24;
+            position++;
+        }
+        position = size;
+        while (carry > 0 && position < size + 2) {
+            int sum = temporary[position] + carry;
+            temporary[position] = sum & mask;
+            carry = sum >> 24;
+            position++;
+        }
+
+        int factor = (temporary[0] * negative_inverse) & mask;
+        carry = 0;
+        position = 0;
+        while (position < size) {
+            int sum = temporary[position] + factor * modulus[position] + carry;
+            temporary[position] = sum & mask;
+            carry = sum >> 24;
+            position++;
+        }
+        position = size;
+        while (carry > 0 && position < size + 2) {
+            int sum = temporary[position] + carry;
+            temporary[position] = sum & mask;
+            carry = sum >> 24;
+            position++;
+        }
+
+        position = 0;
+        while (position < size + 1) {
+            temporary[position] = temporary[position + 1];
+            position++;
+        }
+        temporary[size + 1] = 0;
+        index++;
+    }
+
+    int[] result = new int[size];
+    index = 0;
+    while (index < size) {
+        result[index] = temporary[index];
+        index++;
+    }
+    if (temporary[size] != 0) {
+        result = big_sub(result, modulus);
+    } else if (big_compare(result, modulus) >= 0) {
+        result = big_sub(result, modulus);
+    }
+    return big_normalize(result);
+}
+
+// big_montgomery_r2 computes R^2 mod modulus for R = (2^24)^size.
+fn big_montgomery_r2(int[] modulus) -> int[] {
+    int[] value = new int[1];
+    value[0] = 1;
+    int steps = length(modulus) * 24;
+    int index = 0;
+    while (index < steps) {
+        value = big_double_mod(value, modulus);
+        index++;
+    }
+    index = 0;
+    while (index < steps) {
+        value = big_double_mod(value, modulus);
+        index++;
+    }
+    return value;
+}
+
+// big_modexp_bytes computes base^exponent mod modulus and writes size bytes.
+// The base must be smaller than the modulus; an empty result signals an
+// invalid input.
+public fn big_modexp_bytes(byte[] base_bytes, byte[] exponent_bytes, byte[] modulus_bytes,
+    int size) -> byte[] {
+    int[] modulus = big_from_bytes(modulus_bytes);
+    if (big_is_zero(modulus) || length(exponent_bytes) == 0) {
+        return new byte[0];
+    }
+    int[] base = big_from_bytes(base_bytes);
+    if (big_compare(base, modulus) >= 0) {
+        return new byte[0];
+    }
+    int negative_inverse = big_montgomery_inverse(modulus[0]);
+    int[] r2 = big_montgomery_r2(modulus);
+    int[] base_montgomery = big_montgomery_mul(base, r2, modulus, negative_inverse);
+    int[] one = new int[1];
+    one[0] = 1;
+    int[] result = big_montgomery_mul(one, r2, modulus, negative_inverse);
+
+    int index = 0;
+    while (index < length(exponent_bytes)) {
+        int octet = int_from_byte(exponent_bytes[index]);
+        int bit = 7;
+        while (bit >= 0) {
+            result = big_montgomery_mul(result, result, modulus, negative_inverse);
+            if (((octet >> bit) & 1) == 1) {
+                result = big_montgomery_mul(result, base_montgomery, modulus, negative_inverse);
+            }
+            bit--;
+        }
+        index++;
+    }
+    result = big_montgomery_mul(result, one, modulus, negative_inverse);
+    return big_to_bytes(result, size);
+}
+
+// ---------------------------------------------------------------------------
+// Modular contexts
+//
+// A BigContext precomputes the Montgomery constants for one odd modulus so
+// callers can multiply many field elements without recomputing R^2. Operands
+// passed to big_context_mul are Montgomery-encoded; big_context_encode and
+// big_context_decode convert between the normal and Montgomery domains.
+
+public struct BigContext {
+    int[] modulus;
+    int negative_inverse;
+    int[] r2;
+}
+
+public fn big_context(byte[] modulus_bytes) -> BigContext {
+    int[] modulus = big_from_bytes(modulus_bytes);
+    return BigContext {
+        modulus = modulus,
+        negative_inverse = big_montgomery_inverse(modulus[0]),
+        r2 = big_montgomery_r2(modulus)
+    };
+}
+
+public fn big_context_mul(BigContext context, int[] left, int[] right) -> int[] {
+    return big_montgomery_mul(left, right, context.modulus, context.negative_inverse);
+}
+
+public fn big_context_encode(BigContext context, int[] value) -> int[] {
+    return big_montgomery_mul(value, context.r2, context.modulus, context.negative_inverse);
+}
+
+public fn big_context_decode(BigContext context, int[] value) -> int[] {
+    int[] one = new int[1];
+    one[0] = 1;
+    return big_montgomery_mul(value, one, context.modulus, context.negative_inverse);
+}
+
+public fn big_context_one(BigContext context) -> int[] {
+    int[] one = new int[1];
+    one[0] = 1;
+    return big_montgomery_mul(one, context.r2, context.modulus, context.negative_inverse);
+}
+
+public fn big_context_modexp_montgomery(BigContext context, int[] encoded_base,
+    byte[] exponent) -> int[] {
+    int[] result = big_context_one(context);
+    int index = 0;
+    while (index < length(exponent)) {
+        int octet = int_from_byte(exponent[index]);
+        int bit = 7;
+        while (bit >= 0) {
+            result = big_context_mul(context, result, result);
+            if (((octet >> bit) & 1) == 1) {
+                result = big_context_mul(context, result, encoded_base);
+            }
+            bit--;
+        }
+        index++;
+    }
+    return result;
+}
+
+public fn big_context_modexp(BigContext context, int[] base, byte[] exponent) -> int[] {
+    int[] encoded = big_context_encode(context, base);
+    return big_context_decode(context, big_context_modexp_montgomery(context, encoded, exponent));
+}
+
+public fn big_add(int[] left, int[] right) -> int[] {
+    int size = length(left);
+    if (length(right) > size) {
+        size = length(right);
+    }
+    int[] result = new int[size + 1];
+    int carry = 0;
+    int index = 0;
+    while (index < size) {
+        int left_limb = 0;
+        if (index < length(left)) {
+            left_limb = left[index];
+        }
+        int right_limb = 0;
+        if (index < length(right)) {
+            right_limb = right[index];
+        }
+        int sum = left_limb + right_limb + carry;
+        result[index] = sum & big_base_mask();
+        carry = sum >> 24;
+        index++;
+    }
+    result[size] = carry;
+    return big_normalize(result);
+}
+
+public fn big_mod_add(int[] left, int[] right, int[] modulus) -> int[] {
+    int[] sum = big_add(left, right);
+    if (big_compare(sum, modulus) >= 0) {
+        sum = big_sub(sum, modulus);
+    }
+    return sum;
+}
+
+public fn big_mod_sub(int[] left, int[] right, int[] modulus) -> int[] {
+    if (big_compare(left, right) >= 0) {
+        return big_sub(left, right);
+    }
+    int[] sum = big_add(left, modulus);
+    int[] result = big_sub(sum, right);
+    if (big_compare(result, modulus) >= 0) {
+        result = big_sub(result, modulus);
+    }
+    return result;
+}
+
+public fn big_mod_mul(BigContext context, int[] left, int[] right) -> int[] {
+    int[] encoded_left = big_context_encode(context, left);
+    int[] encoded_right = big_context_encode(context, right);
+    int[] product = big_context_mul(context, encoded_left, encoded_right);
+    return big_context_decode(context, product);
+}
+
+public fn big_mod_reduce(int[] value, int[] modulus) -> int[] {
+    int[] result = value;
+    if (big_compare(result, modulus) >= 0) {
+        result = big_sub(result, modulus);
+    }
+    return result;
+}

@@ -1,0 +1,524 @@
+// purr/install.pcy - `purr install` and local vendor fetching.
+//
+// The package source is the directory named by PERCY_PACKAGE_SOURCE, or
+// `packages` when the variable is unset or empty. It uses the same layout as
+// vendor: <source>/<name>/purr.toml plus the package's files, and requires a
+// CHECKSUM file at <source>/<name>/CHECKSUM.
+//
+// CHECKSUM is the FNV-1a 32-bit digest, as eight lowercase hex digits, of every
+// regular file under the package root except CHECKSUM itself: for each file in
+// bytewise path order, the relative path bytes, a NUL, the file bytes, and a
+// NUL. Symlinks are rejected.
+//
+// Install resolves the graph against the source, verifies each package digest,
+// copies verified packages into vendor/<name>, and then writes purr.lock.
+// Existing vendor packages are skipped only when their digest matches.
+
+import "lock.pcy";
+import "manifest.pcy";
+import "resolve.pcy";
+
+struct PackageHasher {
+    int value;
+}
+
+public union ChecksumResult {
+    Ok { string digest; }
+    Failed { string message; }
+}
+
+fn checksum_hex_digit(int value) -> string {
+    return substring("0123456789abcdef", value, value + 1);
+}
+
+fn checksum_hex(int value) -> string {
+    string text = "";
+    int shift = 28;
+    while (shift >= 0) {
+        int digit = (value >> shift) & 15;
+        text += checksum_hex_digit(digit);
+        shift -= 4;
+    }
+    return text;
+}
+
+fn checksum_byte(PackageHasher hasher, int octet) {
+    hasher.value = hasher.value ^ octet;
+    hasher.value = (hasher.value * 16777619) & 4294967295;
+}
+
+fn checksum_string(PackageHasher hasher, string text) {
+    int index = 0;
+    while (index < length(text)) {
+        checksum_byte(hasher, text[index]);
+        index++;
+    }
+}
+
+fn checksum_tree(PackageHasher hasher, string root, string relative) -> string {
+    string full = root;
+    if (relative != "") {
+        full = root + "/" + relative;
+    }
+    match (try_file_info(full)) {
+        Missing {
+            return "package file is missing: " + relative;
+        }
+        Failed(message) {
+            return message;
+        }
+        Ok(is_file, is_directory, is_symlink, executable, size) {
+            if (is_symlink) {
+                return "package contains a symbolic link: " + relative;
+            }
+            if (is_directory) {
+                match (try_list_directory(full)) {
+                    Failed(message) {
+                        return message;
+                    }
+                    Ok(names) {
+                        int index = 0;
+                        while (index < length(names)) {
+                            string child = names[index];
+                            string child_relative = child;
+                            if (relative != "") {
+                                child_relative = relative + "/" + child;
+                            }
+                            string child_error = checksum_tree(hasher, root, child_relative);
+                            if (child_error != "") {
+                                return child_error;
+                            }
+                            index++;
+                        }
+                    }
+                }
+            } else if (is_file) {
+                if (relative != "CHECKSUM") {
+                    string content = "";
+                    match (try_read_file(full)) {
+                        Failed(message) {
+                            return message;
+                        }
+                        Ok(text) {
+                            content = text;
+                        }
+                    }
+                    checksum_string(hasher, relative);
+                    checksum_byte(hasher, 0);
+                    checksum_string(hasher, content);
+                    checksum_byte(hasher, 0);
+                }
+            }
+        }
+    }
+    return "";
+}
+
+public fn package_checksum(string directory) -> ChecksumResult {
+    PackageHasher hasher = PackageHasher { value = 2166136261 };
+    string error = checksum_tree(hasher, directory, "");
+    if (error != "") {
+        return ChecksumResult.Failed { message = error };
+    }
+    return ChecksumResult.Ok { digest = checksum_hex(hasher.value) };
+}
+
+fn trimmed(string text) -> string {
+    int start = 0;
+    int end = length(text);
+    while (start < end && (text[start] == 32 || text[start] == 9 ||
+        text[start] == 10 || text[start] == 13)) {
+        start++;
+    }
+    while (end > start && (text[end - 1] == 32 || text[end - 1] == 9 ||
+        text[end - 1] == 10 || text[end - 1] == 13)) {
+        end--;
+    }
+    return substring(text, start, end);
+}
+
+public fn expected_checksum(string source_directory, string name) -> ChecksumResult {
+    string path = source_directory + "/CHECKSUM";
+    match (try_read_file(path)) {
+        Failed(message) {
+            return ChecksumResult.Failed { message = "package " + name + " has no readable CHECKSUM: " + message };
+        }
+        Ok(text) {
+            string declared = trimmed(text);
+            if (declared == "") {
+                return ChecksumResult.Failed { message = "package " + name + " has an empty CHECKSUM" };
+            }
+            return ChecksumResult.Ok { digest = declared };
+        }
+    }
+}
+
+public fn path_exists(string path) -> bool {
+    match (try_file_info(path)) {
+        Missing {
+            return false;
+        }
+        Failed(message) {
+            return false;
+        }
+        Ok(is_file, is_directory, is_symlink, executable, size) {
+            return true;
+        }
+    }
+}
+
+public fn ensure_directory(string path) -> string {
+    if (path_exists(path)) {
+        return "";
+    }
+    match (try_create_directory(path)) {
+        Ok {
+            return "";
+        }
+        Failed(message) {
+            return message;
+        }
+    }
+}
+
+// copy_tree copies one package tree into target, omitting CHECKSUM.
+public fn copy_tree(string source, string target, string relative) -> string {
+    string source_full = source;
+    string target_full = target;
+    if (relative != "") {
+        source_full = source + "/" + relative;
+        target_full = target + "/" + relative;
+    }
+    match (try_file_info(source_full)) {
+        Missing {
+            return "package file is missing: " + relative;
+        }
+        Failed(message) {
+            return message;
+        }
+        Ok(is_file, is_directory, is_symlink, executable, size) {
+            if (is_symlink) {
+                return "package contains a symbolic link: " + relative;
+            }
+            if (is_directory) {
+                string created = ensure_directory(target_full);
+                if (created != "") {
+                    return created;
+                }
+                match (try_list_directory(source_full)) {
+                    Failed(message) {
+                        return message;
+                    }
+                    Ok(names) {
+                        int index = 0;
+                        while (index < length(names)) {
+                            string child = names[index];
+                            string child_relative = child;
+                            if (relative != "") {
+                                child_relative = relative + "/" + child;
+                            }
+                            string child_error = copy_tree(source, target, child_relative);
+                            if (child_error != "") {
+                                return child_error;
+                            }
+                            index++;
+                        }
+                    }
+                }
+            } else if (is_file) {
+                if (relative != "CHECKSUM") {
+                    string content = "";
+                    match (try_read_file(source_full)) {
+                        Failed(message) {
+                            return message;
+                        }
+                        Ok(text) {
+                            content = text;
+                        }
+                    }
+                    match (try_write_file(target_full, content)) {
+                        Ok {
+                        }
+                        Failed(message) {
+                            return message;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return "";
+}
+
+public fn remove_tree(string path) -> string {
+    match (try_file_info(path)) {
+        Missing {
+            return "";
+        }
+        Failed(message) {
+            return message;
+        }
+        Ok(is_file, is_directory, is_symlink, executable, size) {
+            if (is_directory) {
+                match (try_list_directory(path)) {
+                    Failed(message) {
+                        return message;
+                    }
+                    Ok(names) {
+                        int index = 0;
+                        while (index < length(names)) {
+                            string child_error = remove_tree(path + "/" + names[index]);
+                            if (child_error != "") {
+                                return child_error;
+                            }
+                            index++;
+                        }
+                    }
+                }
+            }
+            match (try_remove(path)) {
+                Ok {
+                    return "";
+                }
+                Failed(message) {
+                    return message;
+                }
+            }
+        }
+    }
+}
+
+public fn source_root() -> string {
+    match (try_getenv("PERCY_PACKAGE_SOURCE")) {
+        Set(value) {
+            if (value != "") {
+                return value;
+            }
+        }
+        Unset {
+        }
+    }
+    return "packages";
+}
+
+public fn source_directory_ok(string root) -> string {
+    match (try_file_info(root)) {
+        Missing {
+            return "package source " + root + " does not exist";
+        }
+        Failed(message) {
+            return "package source " + root + ": " + message;
+        }
+        Ok(is_file, is_directory, is_symlink, executable, size) {
+            if (!is_directory) {
+                return "package source " + root + " is not a directory";
+            }
+        }
+    }
+    return "";
+}
+
+// install_package returns "1" when it copied the package, "0" when the vendor
+// copy already matches, or a message prefixed with "error: ".
+fn install_package(string source_directory, string name, string version, bool check_only) -> string {
+    string target = "vendor/" + name;
+
+    ChecksumResult computed = package_checksum(source_directory);
+    string digest = "";
+    match (computed) {
+        Failed(message) {
+            return "error: package " + name + ": " + message;
+        }
+        Ok(value) {
+            digest = value;
+        }
+    }
+
+    ChecksumResult declared = expected_checksum(source_directory, name);
+    string expected = "";
+    match (declared) {
+        Failed(message) {
+            return "error: " + message;
+        }
+        Ok(value) {
+            expected = value;
+        }
+    }
+    if (digest != expected) {
+        return "error: package " + name + " checksum mismatch: expected " + expected +
+            ", computed " + digest;
+    }
+
+    if (path_exists(target)) {
+        bool matches = false;
+        match (package_checksum(target)) {
+            Failed(message) {
+                return "error: existing vendor/" + name + ": " + message;
+            }
+            Ok(existing) {
+                matches = existing == digest;
+            }
+        }
+        if (matches) {
+            return "0";
+        }
+        if (check_only) {
+            return "error: vendor/" + name + " already exists with different contents";
+        }
+        string removed = remove_tree(target);
+        if (removed != "") {
+            return "error: could not replace vendor/" + name + ": " + removed;
+        }
+    }
+
+    if (check_only) {
+        return "error: package " + name + " " + version + " is not installed";
+    }
+
+    string vendor_error = ensure_directory("vendor");
+    if (vendor_error != "") {
+        return "error: " + vendor_error;
+    }
+    string copy_error = copy_tree(source_directory, target, "");
+    if (copy_error != "") {
+        string cleanup = remove_tree(target);
+        if (cleanup != "") {
+            copy_error += "; cleanup failed: " + cleanup;
+        }
+        return "error: package " + name + ": " + copy_error;
+    }
+    return "1";
+}
+
+fn install_help_text() -> string {
+    return "Percy package installer\n" +
+        "\n" +
+        "Usage:\n" +
+        "  purr install [--check]\n" +
+        "\n" +
+        "Resolves dependencies from PERCY_PACKAGE_SOURCE (default packages/),\n" +
+        "verifies their CHECKSUM files, copies them into vendor/, and writes\n" +
+        "purr.lock. With --check nothing is written and missing or changed\n" +
+        "packages fail.\n" +
+        "\n" +
+        "Options:\n" +
+        "  --check     Verify only; do not write\n" +
+        "  -h, --help  Show this help";
+}
+
+public fn run_install_command() {
+    string[] arguments = argv();
+    int count = length(arguments);
+    bool want_help = false;
+    bool check_only = false;
+    bool bad = false;
+    int index = 2;
+    while (index < count) {
+        string argument = arguments[index];
+        if (argument == "-h" || argument == "--help") {
+            want_help = true;
+        } else if (argument == "--check") {
+            check_only = true;
+        } else {
+            bad = true;
+        }
+        index++;
+    }
+
+    if (want_help) {
+        print(install_help_text());
+        exit(0);
+    }
+    if (bad) {
+        eprint("usage: purr install [--check]");
+        exit(2);
+    }
+
+    string manifest = "";
+    match (try_read_file("purr.toml")) {
+        Failed(message) {
+            eprint("purr install: " + message);
+            exit(1);
+        }
+        Ok(text) {
+            manifest = text;
+        }
+    }
+
+    Dependency[] dependencies = new Dependency[0];
+    int dependency_count = 0;
+    match (parse_full_manifest(manifest)) {
+        Failed(message) {
+            eprint("purr install: " + message);
+            exit(1);
+        }
+        Ok(name, version, parsed_dependencies, parsed_count) {
+            dependencies = parsed_dependencies;
+            dependency_count = parsed_count;
+        }
+    }
+
+    string root = source_root();
+    string source_error = source_directory_ok(root);
+    if (source_error != "") {
+        eprint("purr install: " + source_error);
+        exit(1);
+    }
+
+    LockedPackage[] packages = new LockedPackage[0];
+    int package_count = 0;
+    match (resolve_packages(root, dependencies, dependency_count)) {
+        Failed(message) {
+            eprint("purr install: " + message);
+            exit(1);
+        }
+        Ok(resolved, resolved_count) {
+            packages = resolved;
+            package_count = resolved_count;
+        }
+    }
+
+    int installed = 0;
+    int package_index = 0;
+    while (package_index < package_count) {
+        string result = install_package(packages[package_index].path, packages[package_index].name, packages[package_index].version, check_only);
+        if (result == "1") {
+            installed++;
+        } else if (result != "0") {
+            eprint("purr install: " + result);
+            exit(1);
+        }
+        package_index++;
+    }
+
+    if (check_only) {
+        exit(0);
+    }
+
+    string lock_error = "";
+    match (resolve_project_lock(manifest)) {
+        Failed(message) {
+            lock_error = message;
+        }
+        Ok(text, locked_count) {
+            match (try_write_file("purr.lock", text)) {
+                Ok {
+                }
+                Failed(message) {
+                    lock_error = message;
+                }
+            }
+        }
+    }
+    if (lock_error != "") {
+        eprint("purr install: " + lock_error);
+        exit(1);
+    }
+
+    if (installed == 0) {
+        print("up to date");
+    } else {
+        print("installed", installed, "packages");
+    }
+    exit(0);
+}

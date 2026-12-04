@@ -1,0 +1,613 @@
+// std/net.pcy - minimal IPv4 TCP client sockets.
+//
+// This module is trusted standard-library code: the checker permits the raw
+// syscall surface only in the standard net module loaded from the configured
+// standard-library root. The implementation targets Linux x86-64, matching the
+// native backend. Host names resolve through DNS A records; literals and
+// "localhost" skip the resolver.
+
+public union NetConnectResult {
+    Ok { int socket; }
+    Failed { string message; }
+}
+
+public union NetWriteResult {
+    Ok { int written; }
+    Failed { string message; }
+}
+
+public union NetReadResult {
+    Ok { string data; }
+    Failed { string message; }
+}
+
+fn net_errno_text(int code) -> string {
+    if (code == 1) { return "operation not permitted"; }
+    if (code == 2) { return "no such file or directory"; }
+    if (code == 9) { return "bad file descriptor"; }
+    if (code == 11) { return "resource temporarily unavailable"; }
+    if (code == 13) { return "permission denied"; }
+    if (code == 22) { return "invalid argument"; }
+    if (code == 32) { return "broken pipe"; }
+    if (code == 98) { return "address already in use"; }
+    if (code == 99) { return "cannot assign requested address"; }
+    if (code == 101) { return "network is unreachable"; }
+    if (code == 104) { return "connection reset by peer"; }
+    if (code == 110) { return "connection timed out"; }
+    if (code == 111) { return "connection refused"; }
+    return "system error " + net_decimal(code);
+}
+
+fn net_decimal(int value) -> string {
+    if (value == 0) {
+        return "0";
+    }
+    bool negative = value < 0;
+    int remaining = value;
+    string result = "";
+    while (remaining != 0) {
+        int digit = remaining % 10;
+        if (digit < 0) {
+            digit = -digit;
+        }
+        result = substring("0123456789", digit, digit + 1) + result;
+        remaining = remaining / 10;
+    }
+    if (negative) {
+        return "-" + result;
+    }
+    return result;
+}
+
+// net_ipv4 parses "localhost" or a dotted IPv4 literal into four bytes.
+fn net_ipv4(string host, byte[] address) -> bool {
+    if (host == "localhost") {
+        address[4] = byte_from_int(127);
+        address[5] = byte_from_int(0);
+        address[6] = byte_from_int(0);
+        address[7] = byte_from_int(1);
+        return true;
+    }
+    int part = 0;
+    int value = 0;
+    int digits = 0;
+    int index = 0;
+    while (index <= length(host)) {
+        if (index == length(host) || host[index] == 46) { // '.'
+            if (digits == 0 || value > 255 || part > 3) {
+                return false;
+            }
+            address[4 + part] = byte_from_int(value);
+            part++;
+            value = 0;
+            digits = 0;
+        } else {
+            int octet = host[index];
+            if (octet < 48 || octet > 57) {
+                return false;
+            }
+            value = value * 10 + (octet - 48);
+            digits++;
+            if (digits > 3) {
+                return false;
+            }
+        }
+        index++;
+    }
+    return part == 4;
+}
+
+// net_read_u16 reads a big-endian 16-bit field from bytes.
+fn net_read_u16(byte[] bytes, int offset) -> int {
+    return int_from_byte(bytes[offset]) * 256 + int_from_byte(bytes[offset + 1]);
+}
+
+// net_read_u64_le reads a little-endian 64-bit field from bytes.
+fn net_read_u64_le(byte[] bytes, int offset) -> int {
+    int value = 0;
+    int unit = 1;
+    int index = 0;
+    while (index < 8) {
+        value += int_from_byte(bytes[offset + index]) * unit;
+        unit = unit * 256;
+        index++;
+    }
+    return value;
+}
+
+// net_now_millis reads CLOCK_MONOTONIC in milliseconds. It returns -1 when the
+// clock is unavailable.
+public fn net_now_millis() -> int {
+    byte[] timespec = new byte[16];
+    int result = syscall(228, 1, address_of(timespec), 0, 0, 0, 0); // clock_gettime
+    if (result < 0) {
+        return -1;
+    }
+    int seconds = net_read_u64_le(timespec, 0);
+    int nanoseconds = net_read_u64_le(timespec, 8);
+    return seconds * 1000 + nanoseconds / 1000000;
+}
+
+// net_env_millis reads a positive millisecond setting from the environment.
+// An unset, empty, non-numeric, or negative value yields fallback.
+fn net_env_millis(string name, int fallback) -> int {
+    string text = "";
+    match (try_getenv(name)) {
+        Set(value) {
+            text = net_trim(value);
+        }
+        Unset {
+        }
+    }
+    if (text == "") {
+        return fallback;
+    }
+    int total = 0;
+    int index = 0;
+    while (index < length(text)) {
+        int octet = text[index];
+        if (octet < 48 || octet > 57) {
+            return fallback;
+        }
+        total = total * 10 + (octet - 48);
+        index++;
+    }
+    if (total < 0) {
+        return fallback;
+    }
+    return total;
+}
+
+fn net_write_u16(byte[] bytes, int offset, int value) {
+    bytes[offset] = byte_from_int((value / 256) & 255);
+    bytes[offset + 1] = byte_from_int(value & 255);
+}
+
+// net_write_u16_le writes a little-endian 16-bit field (host order), used by
+// the pollfd structure.
+fn net_write_u16_le(byte[] bytes, int offset, int value) {
+    bytes[offset] = byte_from_int(value & 255);
+    bytes[offset + 1] = byte_from_int((value / 256) & 255);
+}
+
+fn net_write_u32(byte[] bytes, int offset, int value) {
+    bytes[offset] = byte_from_int((value / 16777216) & 255);
+    bytes[offset + 1] = byte_from_int((value / 65536) & 255);
+    bytes[offset + 2] = byte_from_int((value / 256) & 255);
+    bytes[offset + 3] = byte_from_int(value & 255);
+}
+
+fn net_trim(string text) -> string {
+    int start = 0;
+    int end = length(text);
+    while (start < end && (text[start] == 32 || text[start] == 9 ||
+        text[start] == 13 || text[start] == 10)) {
+        start++;
+    }
+    while (end > start && (text[end - 1] == 32 || text[end - 1] == 9 ||
+        text[end - 1] == 13 || text[end - 1] == 10)) {
+        end--;
+    }
+    return substring(text, start, end);
+}
+
+fn net_starts_with(string value, string prefix) -> bool {
+    if (length(prefix) > length(value)) {
+        return false;
+    }
+    return substring(value, 0, length(prefix)) == prefix;
+}
+
+// net_first_ipv4 extracts the first dotted IPv4 address in text.
+fn net_first_ipv4(string text, byte[] address) -> bool {
+    int size = length(text);
+    int index = 0;
+    while (index < size) {
+        if (text[index] >= 48 && text[index] <= 57) {
+            int end = index;
+            while (end < size && (text[end] == 46 || (text[end] >= 48 && text[end] <= 57))) {
+                end++;
+            }
+            if (net_ipv4(substring(text, index, end), address)) {
+                return true;
+            }
+            index = end;
+        } else {
+            index++;
+        }
+    }
+    return false;
+}
+
+// net_resolver returns the resolver IPv4 address and port. PERCY_DNS_SERVER,
+// when set, selects "ip" or "ip:port"; otherwise the first nameserver in
+// /etc/resolv.conf is used, with port 53.
+fn net_resolver(byte[] address) -> int {
+    string configured = "";
+    match (try_getenv("PERCY_DNS_SERVER")) {
+        Set(value) {
+            configured = net_trim(value);
+        }
+        Unset {
+        }
+    }
+    if (configured != "") {
+        int port = 53;
+        string host = configured;
+        int colon = -1;
+        int index = 0;
+        while (index < length(configured)) {
+            if (configured[index] == 58) {
+                colon = index;
+            }
+            index++;
+        }
+        if (colon >= 0) {
+            host = substring(configured, 0, colon);
+            string port_text = substring(configured, colon + 1, length(configured));
+            port = 0;
+            int digit = 0;
+            while (digit < length(port_text)) {
+                int octet = port_text[digit];
+                if (octet < 48 || octet > 57) {
+                    return -1;
+                }
+                port = port * 10 + (octet - 48);
+                digit++;
+            }
+        }
+        if (port < 1 || port > 65535 || !net_ipv4(host, address)) {
+            return -1;
+        }
+        return port;
+    }
+
+    match (try_read_file("/etc/resolv.conf")) {
+        Failed(message) {
+            return -1;
+        }
+        Ok(text) {
+            int start = 0;
+            while (start < length(text)) {
+                int end = start;
+                while (end < length(text) && text[end] != 10) {
+                    end++;
+                }
+                string line = net_trim(substring(text, start, end));
+                if (net_starts_with(line, "nameserver ")) {
+                    string rest = net_trim(substring(line, 11, length(line)));
+                    if (net_first_ipv4(rest, address)) {
+                        return 53;
+                    }
+                }
+                start = end + 1;
+            }
+        }
+    }
+    return -1;
+}
+
+// net_poll_read waits up to milliseconds for descriptor readability.
+fn net_poll(int descriptor, int events, int milliseconds) -> int {
+    byte[] pollfd = new byte[8];
+    int value = descriptor;
+    pollfd[0] = byte_from_int(value & 255);
+    pollfd[1] = byte_from_int((value / 256) & 255);
+    pollfd[2] = byte_from_int((value / 65536) & 255);
+    pollfd[3] = byte_from_int((value / 16777216) & 255);
+    net_write_u16_le(pollfd, 4, events);
+    return syscall(7, address_of(pollfd), 1, milliseconds, 0, 0, 0);
+}
+
+fn net_poll_read(int descriptor, int milliseconds) -> int {
+    return net_poll(descriptor, 1, milliseconds); // POLLIN
+}
+
+fn net_poll_write(int descriptor, int milliseconds) -> int {
+    return net_poll(descriptor, 4, milliseconds); // POLLOUT
+}
+
+// net_skip_name advances past a DNS name, including compression pointers.
+fn net_skip_name(byte[] response, int offset, int size) -> int {
+    int index = offset;
+    while (index < size) {
+        int label = int_from_byte(response[index]);
+        if (label == 0) {
+            return index + 1;
+        }
+        if ((label & 192) == 192) {
+            return index + 2;
+        }
+        index = index + 1 + label;
+    }
+    return -1;
+}
+
+// net_resolve_a resolves an A record using a UDP query to the configured
+// resolver. On success resolved holds the dotted IPv4 text.
+public fn resolve_a(string host) -> ResolveResult {
+    int size = length(host);
+    if (size == 0 || size > 253) {
+        return ResolveResult.Failed { message = "DNS name is empty or too long" };
+    }
+
+    byte[] query = new byte[512];
+    net_write_u16(query, 0, 0x5a17); // id
+    net_write_u16(query, 2, 0x0100); // standard query, recursion desired
+    net_write_u16(query, 4, 1); // QDCOUNT
+    net_write_u16(query, 6, 0);
+    net_write_u16(query, 8, 0);
+    net_write_u16(query, 10, 0);
+    int offset = 12;
+    int label_start = 0;
+    int index = 0;
+    while (index <= size) {
+        if (index == size || host[index] == 46) { // '.'
+            int label_size = index - label_start;
+            if (label_size < 1 || label_size > 63) {
+                return ResolveResult.Failed { message = "DNS label is invalid" };
+            }
+            query[offset] = byte_from_int(label_size);
+            offset++;
+            int position = label_start;
+            while (position < index) {
+                query[offset] = byte_from_int(host[position]);
+                offset++;
+                position++;
+            }
+            label_start = index + 1;
+        }
+        index++;
+    }
+    query[offset] = byte_from_int(0);
+    offset++;
+    net_write_u16(query, offset, 1); // QTYPE A
+    offset += 2;
+    net_write_u16(query, offset, 1); // QCLASS IN
+    offset += 2;
+    int query_size = offset;
+
+    byte[] resolver = new byte[16];
+    resolver[0] = byte_from_int(2);
+    resolver[1] = byte_from_int(0);
+    int port = net_resolver(resolver);
+    if (port < 0) {
+        return ResolveResult.Failed { message = "DNS resolver is not configured" };
+    }
+    resolver[2] = byte_from_int((port / 256) & 255);
+    resolver[3] = byte_from_int(port & 255);
+
+    int descriptor = syscall(41, 2, 2, 0, 0, 0, 0); // socket(AF_INET, SOCK_DGRAM, 0)
+    if (descriptor < 0) {
+        return ResolveResult.Failed { message = "dns socket: " + net_errno_text(-descriptor) };
+    }
+    int connected = syscall(42, descriptor, address_of(resolver), 16, 0, 0, 0);
+    if (connected < 0) {
+        syscall(3, descriptor, 0, 0, 0, 0, 0);
+        return ResolveResult.Failed { message = "dns connect: " + net_errno_text(-connected) };
+    }
+    int sent = syscall(1, descriptor, address_of(query), query_size, 0, 0, 0);
+    if (sent != query_size) {
+        syscall(3, descriptor, 0, 0, 0, 0, 0);
+        return ResolveResult.Failed { message = "dns query could not be sent" };
+    }
+    int ready = net_poll_read(descriptor, net_env_millis("PERCY_DNS_TIMEOUT_MS", 2000));
+    if (ready == 0) {
+        syscall(3, descriptor, 0, 0, 0, 0, 0);
+        return ResolveResult.Failed { message = "dns query timed out" };
+    }
+    if (ready < 0) {
+        syscall(3, descriptor, 0, 0, 0, 0, 0);
+        return ResolveResult.Failed { message = "dns poll: " + net_errno_text(-ready) };
+    }
+
+    byte[] response = new byte[4096];
+    int received = syscall(0, descriptor, address_of(response), 4096, 0, 0, 0);
+    syscall(3, descriptor, 0, 0, 0, 0, 0);
+    if (received < 12) {
+        return ResolveResult.Failed { message = "dns response is truncated" };
+    }
+    if (net_read_u16(response, 0) != 0x5a17) {
+        return ResolveResult.Failed { message = "dns response has the wrong id" };
+    }
+    int flags = net_read_u16(response, 2);
+    if ((flags & 32768) == 0) {
+        return ResolveResult.Failed { message = "dns response is not a response" };
+    }
+    if ((flags & 512) != 0) {
+        return ResolveResult.Failed { message = "dns response is truncated" };
+    }
+    int rcode = flags & 15;
+    if (rcode != 0) {
+        return ResolveResult.Failed { message = "dns response code " + net_decimal(rcode) };
+    }
+    int questions = net_read_u16(response, 4);
+    int answers = net_read_u16(response, 6);
+    int position = 12;
+    int question = 0;
+    while (question < questions) {
+        position = net_skip_name(response, position, received);
+        if (position < 0 || position + 4 > received) {
+            return ResolveResult.Failed { message = "dns question is truncated" };
+        }
+        position += 4;
+        question++;
+    }
+    int answer = 0;
+    while (answer < answers) {
+        position = net_skip_name(response, position, received);
+        if (position < 0 || position + 10 > received) {
+            return ResolveResult.Failed { message = "dns answer is truncated" };
+        }
+        int record_type = net_read_u16(response, position);
+        int record_class = net_read_u16(response, position + 2);
+        int length = net_read_u16(response, position + 8);
+        position += 10;
+        if (position + length > received) {
+            return ResolveResult.Failed { message = "dns record data is truncated" };
+        }
+        if (record_type == 1 && record_class == 1 && length == 4) {
+            return ResolveResult.Ok {
+                address = net_decimal(int_from_byte(response[position])) + "." +
+                    net_decimal(int_from_byte(response[position + 1])) + "." +
+                    net_decimal(int_from_byte(response[position + 2])) + "." +
+                    net_decimal(int_from_byte(response[position + 3]))
+            };
+        }
+        position += length;
+        answer++;
+    }
+    return ResolveResult.Failed { message = "DNS has no A record for " + host };
+}
+
+public union ResolveResult {
+    Ok { string address; }
+    Failed { string message; }
+}
+
+// tcp_connect opens a TCP connection to host:port. On success the result holds
+// a file descriptor that the caller must close with tcp_close.
+public fn tcp_connect(string host, int port) -> NetConnectResult {
+    if (port < 1 || port > 65535) {
+        return NetConnectResult.Failed { message = "invalid port " + net_decimal(port) };
+    }
+    byte[] address = new byte[16];
+    address[0] = byte_from_int(2); // AF_INET little-endian
+    address[1] = byte_from_int(0);
+    address[2] = byte_from_int((port / 256) & 255); // network order
+    address[3] = byte_from_int(port & 255);
+    if (!net_ipv4(host, address)) {
+        match (resolve_a(host)) {
+            Failed(message) {
+                return NetConnectResult.Failed {
+                    message = "connect " + host + ":" + net_decimal(port) + ": " + message
+                };
+            }
+            Ok(resolved) {
+                if (!net_ipv4(resolved, address)) {
+                    return NetConnectResult.Failed {
+                        message = "connect " + host + ":" + net_decimal(port) +
+                            ": invalid IPv4 address " + resolved
+                    };
+                }
+            }
+        }
+    }
+
+    int descriptor = syscall(41, 2, 1, 0, 0, 0, 0); // socket(AF_INET, SOCK_STREAM, 0)
+    if (descriptor < 0) {
+        return NetConnectResult.Failed {
+            message = "socket: " + net_errno_text(-descriptor)
+        };
+    }
+    int connected = syscall(42, descriptor, address_of(address), 16, 0, 0, 0); // connect
+    if (connected < 0) {
+        syscall(3, descriptor, 0, 0, 0, 0, 0);
+        return NetConnectResult.Failed {
+            message = "connect " + host + ":" + net_decimal(port) + ": " +
+                net_errno_text(-connected)
+        };
+    }
+    return NetConnectResult.Ok { socket = descriptor };
+}
+
+// tcp_send writes all bytes of data, retrying short writes. It waits
+// indefinitely for writability.
+public fn tcp_send(int descriptor, string data) -> NetWriteResult {
+    return tcp_send_deadline(descriptor, data, -1);
+}
+
+// tcp_send_deadline writes all bytes of data before an absolute monotonic
+// deadline in milliseconds; -1 waits indefinitely. A poll timeout returns
+// "write timed out".
+public fn tcp_send_deadline(int descriptor, string data, int deadline) -> NetWriteResult {
+    int total = 0;
+    while (total < length(data)) {
+        if (deadline >= 0) {
+            int now = net_now_millis();
+            if (now < 0) {
+                deadline = -1;
+            } else {
+                int remaining = deadline - now;
+                if (remaining <= 0) {
+                    return NetWriteResult.Failed { message = "write timed out" };
+                }
+                int ready = net_poll_write(descriptor, remaining);
+                if (ready == 0) {
+                    return NetWriteResult.Failed { message = "write timed out" };
+                }
+                if (ready < 0) {
+                    return NetWriteResult.Failed {
+                        message = "poll: " + net_errno_text(-ready)
+                    };
+                }
+            }
+        }
+        int written = syscall(1, descriptor, address_of(data) + total,
+            length(data) - total, 0, 0, 0);
+        if (written <= 0) {
+            if (written < 0) {
+                return NetWriteResult.Failed {
+                    message = "write: " + net_errno_text(-written)
+                };
+            }
+            return NetWriteResult.Failed { message = "write: connection closed" };
+        }
+        total += written;
+    }
+    return NetWriteResult.Ok { written = total };
+}
+
+// tcp_receive reads up to limit bytes. A zero-length result means the peer
+// closed the connection. It waits indefinitely for readability.
+public fn tcp_receive(int descriptor, int limit) -> NetReadResult {
+    return tcp_receive_deadline(descriptor, limit, -1);
+}
+
+// tcp_receive_deadline reads up to limit bytes before an absolute monotonic
+// deadline in milliseconds; -1 waits indefinitely. A zero-length result means
+// the peer closed the connection; a poll timeout returns "read timed out".
+public fn tcp_receive_deadline(int descriptor, int limit, int deadline) -> NetReadResult {
+    if (limit <= 0) {
+        return NetReadResult.Failed { message = "receive limit must be positive" };
+    }
+    if (deadline >= 0) {
+        int now = net_now_millis();
+        if (now < 0) {
+            deadline = -1;
+        } else {
+            int remaining = deadline - now;
+            if (remaining <= 0) {
+                return NetReadResult.Failed { message = "read timed out" };
+            }
+            int ready = net_poll_read(descriptor, remaining);
+            if (ready == 0) {
+                return NetReadResult.Failed { message = "read timed out" };
+            }
+            if (ready < 0) {
+                return NetReadResult.Failed { message = "poll: " + net_errno_text(-ready) };
+            }
+        }
+    }
+    byte[] buffer = new byte[limit];
+    int count = syscall(0, descriptor, address_of(buffer), limit, 0, 0, 0);
+    if (count < 0) {
+        return NetReadResult.Failed { message = "read: " + net_errno_text(-count) };
+    }
+    if (count == 0) {
+        return NetReadResult.Ok { data = "" };
+    }
+    byte[] exact = new byte[count];
+    int index = 0;
+    while (index < count) {
+        exact[index] = buffer[index];
+        index++;
+    }
+    return NetReadResult.Ok { data = bytes_to_string(exact) };
+}
+
+
+// tcp_close closes a descriptor. It returns 0 on success or a negative errno.
+public fn tcp_close(int descriptor) -> int {
+    return syscall(3, descriptor, 0, 0, 0, 0, 0);
+}

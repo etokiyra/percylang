@@ -87,11 +87,19 @@ public fn check_block(Checker checker, Stmt block, Scope scope) -> StepResult {
     }
 }
 
+// is_for_each_temporary reports whether a local name is the hidden collection
+// temporary the parser lowers a for-in statement to.
+fn is_for_each_temporary(string name) -> bool {
+    if (length(name) < 15) {
+        return false;
+    }
+    return substring(name, 0, 15) == "__pcy_for_iter_";
+}
+
 // check_var_decl checks a local variable declaration and introduces the name
 // into scope. The initializer is checked before the name is declared, so a
 // variable is not visible in its own initializer.
-fn check_var_decl(Checker checker, TypeRef type_ref, Token name, OptionalExpr initializer, Scope scope) -> StepResult {
-    TypeResult declared_result = resolve_type(checker, type_ref);
+fn check_var_decl(Checker checker, TypeRef type_ref, Token name, OptionalExpr initializer, Scope scope) -> StepResult {    TypeResult declared_result = resolve_type(checker, type_ref);
     if (!type_ok(declared_result)) {
         return StepResult.Failed { error = type_error(declared_result) };
     }
@@ -109,6 +117,9 @@ fn check_var_decl(Checker checker, TypeRef type_ref, Token name, OptionalExpr in
                 return StepResult.Failed { error = type_error(initializer_result) };
             }
             string context = "initializer for variable " + quoted(name.text);
+            if (is_for_each_temporary(name.text)) {
+                context = "for-in collection";
+            }
             OptionalError mismatch = require_same_type(checker, ErrorKind.TypeMismatch, type_value(initializer_result), declared_type, expr_position(expression), context);
             match (mismatch) {
                 Present(error) {

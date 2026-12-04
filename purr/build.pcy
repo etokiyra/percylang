@@ -14,6 +14,7 @@ import "../selfhost/native/lower.pcy";
 import "../selfhost/native/selector.pcy";
 import "../selfhost/native/elf.pcy";
 import "../runtime/pcy/io.pcy";
+import "diagnostic.pcy";
 
 public union BuildResult {
     Ok { string warnings; string notes; }
@@ -32,6 +33,21 @@ fn ends_with(string value, string suffix) -> bool {
         return false;
     }
     return substring(value, size - suffix_size, size) == suffix;
+}
+
+fn contains(string text, string needle) -> bool {
+    int needle_size = length(needle);
+    if (needle_size == 0) {
+        return true;
+    }
+    int index = 0;
+    while (index + needle_size <= length(text)) {
+        if (substring(text, index, index + needle_size) == needle) {
+            return true;
+        }
+        index++;
+    }
+    return false;
 }
 
 fn base_name(string path) -> string {
@@ -94,14 +110,86 @@ fn absolute_path(string path) -> PathResult {
 }
 
 fn load_error_text(LoadError error) -> string {
-    if (error.path != "" && error.line > 0) {
-        return error.path + ":" + decimal(error.line) + ":" +
-            decimal(error.column) + ": " + error.message;
+    return diagnostic_text(error.path, error.line, error.column, 1, error.message, "", "");
+}
+
+// check_error_note and check_error_suggestion supply one static explanation
+// and one action per semantic error kind. The checker does not carry
+// alternatives or replacement spans yet, so these are advice, not edits.
+fn check_error_note(ErrorKind kind) -> string {
+    match (kind) {
+        UndefinedName {
+            return "the name is not visible at this point";
+        }
+        DuplicateDeclaration {
+            return "top-level names must be unique per module";
+        }
+        InvalidOperator {
+            return "the operator does not accept these operand types";
+        }
+        TypeMismatch {
+            return "the value's type differs from the required type";
+        }
+        InvalidAssignment {
+            return "the assignment target is not assignable";
+        }
+        BadCall {
+            return "the arguments do not match the declared signature";
+        }
+        InvalidReturn {
+            return "the returned value does not match the declared return type";
+        }
+        InvalidType {
+            return "the type name is not visible at this point";
+        }
+        InvalidExpression {
+            return "the expression cannot appear in this position";
+        }
+        PrivateAccess {
+            return "the declaration is private to its module";
+        }
+        InvalidLoopControl {
+            return "there is no enclosing loop";
+        }
     }
-    if (error.path != "") {
-        return error.path + ": " + error.message;
+}
+
+fn check_error_suggestion(ErrorKind kind) -> string {
+    match (kind) {
+        UndefinedName {
+            return "declare it before use, or mark the other module's declaration public";
+        }
+        DuplicateDeclaration {
+            return "rename or remove one declaration";
+        }
+        InvalidOperator {
+            return "use operands of the type the operator requires";
+        }
+        TypeMismatch {
+            return "use the required type, or convert the value explicitly";
+        }
+        InvalidAssignment {
+            return "assign to a variable, parameter, or lvalue path";
+        }
+        BadCall {
+            return "pass exactly the declared parameter types and count";
+        }
+        InvalidReturn {
+            return "return the declared type, or change the return type";
+        }
+        InvalidType {
+            return "declare the type or import the module that declares it";
+        }
+        InvalidExpression {
+            return "";
+        }
+        PrivateAccess {
+            return "mark the declaration public to use it across modules";
+        }
+        InvalidLoopControl {
+            return "move the statement inside a loop";
+        }
     }
-    return error.message;
 }
 
 fn check_error_text(string source, CheckError error) -> string {
@@ -109,13 +197,60 @@ fn check_error_text(string source, CheckError error) -> string {
     if (file == "") {
         file = source;
     }
-    return file + ":" + decimal(error.line) + ":" + decimal(error.column) +
-        ": " + error.message;
+    string suggestion = check_error_suggestion(error.kind);
+    if (error.suggestion != "") {
+        suggestion = "replace the highlighted span with \"" + error.suggestion + "\"";
+    }
+    string text = diagnostic_text(file, error.line, error.column,
+        error.span_length, error.message, check_error_note(error.kind), suggestion);
+    if (error.related_line > 0) {
+        string related = diagnostic_related_text(file, error.related_line,
+            error.related_column, error.related_length, error.related_note);
+        if (related != "") {
+            text += "\n" + related;
+        }
+    }
+    return text;
 }
 
 fn failed_before_tree(string source, string message) -> BuildResult {
     return BuildResult.Failed {
         message = source + ": " + message,
+        output = "",
+        notes = ""
+    };
+}
+
+// render_lower_failure adds an excerpt to a lowering failure that carries a
+// "file:line:column: message" header. Advice is limited to the two lowering
+// failures a user can normally reach.
+fn render_lower_failure(string message) -> string {
+    PositionedText parsed = diagnostic_parse_positioned(message);
+    if (!parsed.ok) {
+        return message;
+    }
+    string note = "";
+    string suggestion = "";
+    if (parsed.message == "program has no entry point: define fn main() in the root module") {
+        note = "the root module must define an entry point";
+        suggestion = "add a zero-parameter fn main() to the root module";
+    } else if (contains(parsed.message, "not supported") ||
+        contains(parsed.message, "supported on")) {
+        note = "the native backend does not support this construct";
+        suggestion = "rewrite the construct or report the gap";
+    }
+    return diagnostic_text(parsed.file, parsed.line, parsed.column, 1,
+        parsed.message, note, suggestion);
+}
+
+// failed_backend reports an internal native-backend rejection after checking.
+// These carry no source position, so the block explains the stage and asks for
+// a report instead of inventing a span.
+fn failed_backend(string stage, string message) -> BuildResult {
+    return BuildResult.Failed {
+        message = "native backend error during " + stage + ": " + message +
+            "\n  = note: the program passed checking, so this is an internal backend failure" +
+            "\n  = help: report the construct and the source that triggered it",
         output = "",
         notes = ""
     };
@@ -183,7 +318,7 @@ public fn build_native(string source_path, string output_path) -> BuildResult {
                             match (lower_program(model)) {
                                 Failed(message) {
                                     return BuildResult.Failed {
-                                        message = message,
+                                        message = render_lower_failure(message),
                                         output = "",
                                         notes = ""
                                     };
@@ -191,17 +326,17 @@ public fn build_native(string source_path, string output_path) -> BuildResult {
                                 Ok(scene) {
                                     match (check_scene(scene)) {
                                         Failed(message) {
-                                            return failed_before_tree(source_path, message);
+                                            return failed_backend("scene validation", message);
                                         }
                                         Ok {
                                             match (select_scene(scene)) {
                                                 Failed(message) {
-                                                    return failed_before_tree(source_path, message);
+                                                    return failed_backend("selection", message);
                                                 }
                                                 Ok(selection) {
                                                     match (assemble(selection)) {
                                                         Failed(message) {
-                                                            return failed_before_tree(source_path, message);
+                                                            return failed_backend("assembly", message);
                                                         }
                                                         Ok(bytes) {
                                                             match (absolute_path(output_path)) {

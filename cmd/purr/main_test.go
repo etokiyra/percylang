@@ -185,7 +185,7 @@ func TestUsageAndExitCodes(t *testing.T) {
 func TestFixturesEndToEnd(t *testing.T) {
 	requireToolchain(t)
 
-	fixtures := []string{"hello", "fizzbuzz", "math", "room", "strings", "arrays", "variants", "maps", "lexer_proof", "break_continue", "append"}
+	fixtures := []string{"hello", "fizzbuzz", "math", "room", "strings", "arrays", "variants", "maps", "lexer_proof", "break_continue", "append", "std_string", "remove", "foreach", "array_literal", "slice", "map_iter"}
 	for _, name := range fixtures {
 		name := name
 		t.Run(name, func(t *testing.T) {

@@ -1,0 +1,411 @@
+// std/http.pcy - a minimal HTTP/1.1 client over std/net.
+//
+// It supports http:// URLs with IPv4 or resolved host names, explicit or
+// default ports, a path, Content-Length or chunked responses, connection-close
+// bodies, arbitrary methods, and request bodies. HTTPS, redirects, streaming,
+// and keep-alive are deferred.
+
+import "net.pcy";
+
+public union HttpResponse {
+    Ok { int status; string body; }
+    Failed { string message; }
+}
+
+fn http_crlf() -> string {
+    byte[] octets = new byte[2];
+    octets[0] = byte_from_int(13);
+    octets[1] = byte_from_int(10);
+    return bytes_to_string(octets);
+}
+
+fn http_starts_with(string value, string prefix) -> bool {
+    if (length(prefix) > length(value)) {
+        return false;
+    }
+    return substring(value, 0, length(prefix)) == prefix;
+}
+
+fn http_index_of(string value, string needle, int start) -> int {
+    int text_size = length(value);
+    int needle_size = length(needle);
+    if (needle_size == 0) {
+        return start;
+    }
+    int index = start;
+    while (index + needle_size <= text_size) {
+        if (substring(value, index, index + needle_size) == needle) {
+            return index;
+        }
+        index++;
+    }
+    return -1;
+}
+
+fn http_trim(string value) -> string {
+    int start = 0;
+    int end = length(value);
+    while (start < end && (value[start] == 32 || value[start] == 9 ||
+        value[start] == 13 || value[start] == 10)) {
+        start++;
+    }
+    while (end > start && (value[end - 1] == 32 || value[end - 1] == 9 ||
+        value[end - 1] == 13 || value[end - 1] == 10)) {
+        end--;
+    }
+    return substring(value, start, end);
+}
+
+// http_status parses the three-digit status from "HTTP/1.x NNN ...".
+fn http_lower_byte(int octet) -> int {
+    if (octet >= 65 && octet <= 90) {
+        return octet + 32;
+    }
+    return octet;
+}
+
+fn http_header_matches(string line, string name) -> bool {
+    if (length(line) < length(name)) {
+        return false;
+    }
+    int index = 0;
+    while (index < length(name)) {
+        if (http_lower_byte(line[index]) != http_lower_byte(name[index])) {
+            return false;
+        }
+        index++;
+    }
+    return true;
+}
+
+// http_transfer_chunked reports whether a Transfer-Encoding header names
+// chunked.
+fn http_transfer_chunked(string headers) -> bool {
+    int index = 0;
+    while (index < length(headers)) {
+        int end = http_index_of(headers, "\n", index);
+        if (end < 0) {
+            end = length(headers);
+        }
+        string line = http_trim(substring(headers, index, end));
+        if (http_header_matches(line, "transfer-encoding:")) {
+            string value = http_trim(substring(line, 18, length(line)));
+            int position = 0;
+            while (position + 7 <= length(value)) {
+                if (http_header_matches(substring(value, position, position + 7), "chunked")) {
+                    return true;
+                }
+                position++;
+            }
+        }
+        index = end + 1;
+    }
+    return false;
+}
+
+fn http_hex_value(int octet) -> int {
+    if (octet >= 48 && octet <= 57) {
+        return octet - 48;
+    }
+    if (octet >= 97 && octet <= 102) {
+        return octet - 87;
+    }
+    if (octet >= 65 && octet <= 70) {
+        return octet - 55;
+    }
+    return -1;
+}
+
+union HttpDecoded {
+    Ok { string body; }
+    Failed { string message; }
+}
+
+// http_decode_chunked removes HTTP/1.1 chunk framing from a complete body.
+fn http_decode_chunked(string body) -> HttpDecoded {
+    string crlf = http_crlf();
+    string result = "";
+    int position = 0;
+    while (true) {
+        int line_end = http_index_of(body, crlf, position);
+        if (line_end < 0) {
+            return HttpDecoded.Failed { message = "malformed chunked body: missing size line" };
+        }
+        string size_text = substring(body, position, line_end);
+        int semicolon = http_index_of(size_text, ";", 0);
+        if (semicolon >= 0) {
+            size_text = substring(size_text, 0, semicolon);
+        }
+        size_text = http_trim(size_text);
+        if (size_text == "") {
+            return HttpDecoded.Failed { message = "malformed chunked body: empty size" };
+        }
+        int size = 0;
+        int digit = 0;
+        while (digit < length(size_text)) {
+            int value = http_hex_value(size_text[digit]);
+            if (value < 0) {
+                return HttpDecoded.Failed { message = "malformed chunked body: invalid size" };
+            }
+            size = size * 16 + value;
+            digit++;
+        }
+        position = line_end + 2;
+        if (size == 0) {
+            return HttpDecoded.Ok { body = result };
+        }
+        if (position + size + 2 > length(body)) {
+            return HttpDecoded.Failed { message = "malformed chunked body: truncated chunk" };
+        }
+        result += substring(body, position, position + size);
+        position += size;
+        if (substring(body, position, position + 2) != crlf) {
+            return HttpDecoded.Failed { message = "malformed chunked body: missing chunk terminator" };
+        }
+        position += 2;
+    }
+    return HttpDecoded.Failed { message = "malformed chunked body" };
+}
+
+fn http_status(string response) -> int {
+    int space = http_index_of(response, " ", 0);
+    if (space < 0) {
+        return -1;
+    }
+    int start = space + 1;
+    if (start + 2 >= length(response)) {
+        return -1;
+    }
+    int hundreds = response[start] - 48;
+    int tens = response[start + 1] - 48;
+    int ones = response[start + 2] - 48;
+    if (hundreds < 0 || hundreds > 9 || tens < 0 || tens > 9 || ones < 0 || ones > 9) {
+        return -1;
+    }
+    return hundreds * 100 + tens * 10 + ones;
+}
+
+// http_content_length returns the Content-Length value, or -1 when absent or
+// malformed. Header names are matched case-insensitively for ASCII.
+fn http_content_length(string headers) -> int {
+    int index = 0;
+    while (index < length(headers)) {
+        int end = http_index_of(headers, "\n", index);
+        if (end < 0) {
+            end = length(headers);
+        }
+        string line = http_trim(substring(headers, index, end));
+        if (length(line) >= 15) {
+            string label = substring(line, 0, 15);
+            bool matches = true;
+            int position = 0;
+            while (position < 15) {
+                int octet = label[position];
+                if (octet >= 65 && octet <= 90) {
+                    octet = octet + 32;
+                }
+                int expected = "content-length:"[position];
+                if (expected >= 65 && expected <= 90) {
+                    expected = expected + 32;
+                }
+                if (octet != expected) {
+                    matches = false;
+                }
+                position++;
+            }
+            if (matches) {
+                string value = http_trim(substring(line, 15, length(line)));
+                if (value == "") {
+                    return -1;
+                }
+                int total = 0;
+                int digit_index = 0;
+                while (digit_index < length(value)) {
+                    int octet = value[digit_index];
+                    if (octet < 48 || octet > 57) {
+                        return -1;
+                    }
+                    total = total * 10 + (octet - 48);
+                    digit_index++;
+                }
+                return total;
+            }
+        }
+        index = end + 1;
+    }
+    return -1;
+}
+
+// http_decimal renders a non-negative int in decimal.
+fn http_decimal(int value) -> string {
+    if (value == 0) {
+        return "0";
+    }
+    string result = "";
+    int remaining = value;
+    while (remaining > 0) {
+        int digit = remaining % 10;
+        result = substring("0123456789", digit, digit + 1) + result;
+        remaining = remaining / 10;
+    }
+    return result;
+}
+
+// http_timeout_millis reads PERCY_HTTP_TIMEOUT_MS, defaulting to 30000. Zero
+// disables the read deadline.
+fn http_timeout_millis() -> int {
+    string text = "";
+    match (try_getenv("PERCY_HTTP_TIMEOUT_MS")) {
+        Set(value) {
+            text = http_trim(value);
+        }
+        Unset {
+        }
+    }
+    if (text == "") {
+        return 30000;
+    }
+    int total = 0;
+    int index = 0;
+    while (index < length(text)) {
+        int octet = text[index];
+        if (octet < 48 || octet > 57) {
+            return 30000;
+        }
+        total = total * 10 + (octet - 48);
+        index++;
+    }
+    return total;
+}
+
+// http_request performs one HTTP/1.1 request. extra_headers is a sequence of
+// complete header lines ending in CRLF; body is sent with Content-Length.
+public fn http_request(string method, string url, string extra_headers, string body) -> HttpResponse {
+    if (!http_starts_with(url, "http://")) {
+        return HttpResponse.Failed { message = "only http:// URLs are supported" };
+    }
+    int host_start = 7;
+    int host_end = host_start;
+    while (host_end < length(url) && url[host_end] != 58 && url[host_end] != 47) {
+        host_end++;
+    }
+    if (host_end == host_start) {
+        return HttpResponse.Failed { message = "URL has no host" };
+    }
+    string host = substring(url, host_start, host_end);
+    int port = 80;
+    int path_start = host_end;
+    if (host_end < length(url) && url[host_end] == 58) {
+        int port_start = host_end + 1;
+        int port_end = port_start;
+        while (port_end < length(url) && url[port_end] != 47) {
+            port_end++;
+        }
+        if (port_end == port_start) {
+            return HttpResponse.Failed { message = "URL has no port" };
+        }
+        port = 0;
+        int index = port_start;
+        while (index < port_end) {
+            int octet = url[index];
+            if (octet < 48 || octet > 57) {
+                return HttpResponse.Failed { message = "URL port is not numeric" };
+            }
+            port = port * 10 + (octet - 48);
+            index++;
+        }
+        path_start = port_end;
+    }
+    string path = "/";
+    if (path_start < length(url)) {
+        path = substring(url, path_start, length(url));
+    }
+
+    int descriptor = 0;
+    match (tcp_connect(host, port)) {
+        Failed(message) {
+            return HttpResponse.Failed { message = message };
+        }
+        Ok(socket) {
+            descriptor = socket;
+        }
+    }
+
+    string crlf = http_crlf();
+    string request = method + " " + path + " HTTP/1.1" + crlf + "Host: " + host + crlf +
+        "Connection: close" + crlf + "User-Agent: purr/0.1" + crlf;
+    if (extra_headers != "") {
+        request += extra_headers;
+        if (length(extra_headers) < 2 ||
+            substring(extra_headers, length(extra_headers) - 2, length(extra_headers)) != crlf) {
+            request += crlf;
+        }
+    }
+    request += "Content-Length: " + http_decimal(length(body)) + crlf + crlf + body;
+    int timeout = http_timeout_millis();
+    int deadline = -1;
+    if (timeout > 0) {
+        int started = net_now_millis();
+        if (started >= 0) {
+            deadline = started + timeout;
+        }
+    }
+    match (tcp_send_deadline(descriptor, request, deadline)) {
+        Failed(message) {
+            tcp_close(descriptor);
+            return HttpResponse.Failed { message = message };
+        }
+        Ok(written) {
+        }
+    }
+
+    string response = "";
+    int limit = 16 * 1024 * 1024;
+    bool reading = true;
+    while (reading && length(response) < limit) {
+        match (tcp_receive_deadline(descriptor, 65536, deadline)) {
+            Failed(message) {
+                tcp_close(descriptor);
+                return HttpResponse.Failed { message = message };
+            }
+            Ok(data) {
+                if (data == "") {
+                    reading = false;
+                } else {
+                    response += data;
+                }
+            }
+        }
+    }
+    tcp_close(descriptor);
+
+    int header_end = http_index_of(response, crlf + crlf, 0);
+    if (header_end < 0) {
+        return HttpResponse.Failed { message = "malformed HTTP response: no header terminator" };
+    }
+    string headers = substring(response, 0, header_end);
+    string response_body = substring(response, header_end + 4, length(response));
+    int status = http_status(headers);
+    if (status < 0) {
+        return HttpResponse.Failed { message = "malformed HTTP status line" };
+    }
+    int content_length = http_content_length(headers);
+    if (http_transfer_chunked(headers)) {
+        match (http_decode_chunked(response_body)) {
+            Failed(message) {
+                return HttpResponse.Failed { message = message };
+            }
+            Ok(decoded) {
+                response_body = decoded;
+            }
+        }
+    } else if (content_length >= 0 && content_length < length(response_body)) {
+        response_body = substring(response_body, 0, content_length);
+    }
+    return HttpResponse.Ok { status = status, body = response_body };
+}
+
+// http_get is the common GET shorthand.
+public fn http_get(string url) -> HttpResponse {
+    return http_request("GET", url, "", "");
+}

@@ -1,0 +1,300 @@
+// std/string.pcy - byte-oriented string helpers for Percy.
+//
+// Every function here is written in Percy over the existing built-ins
+// (length, byte indexing, substring, +, and arrays). All operations are
+// byte-oriented: a "character" test is an ASCII byte test, and multi-byte
+// UTF-8 text is treated as its bytes, exactly as the core language does.
+//
+// This module is part of the standard library and is licensed MIT, because it
+// is compiled into user programs.
+
+// ascii_space reports whether byte is ASCII whitespace: tab, newline, vertical
+// tab, form feed, carriage return, or space.
+fn ascii_space(int value) -> bool {
+    return value == 32 || (value >= 9 && value <= 13);
+}
+
+// ascii_digit reports whether byte is a decimal digit.
+fn ascii_digit(int value) -> bool {
+    return value >= 48 && value <= 57;
+}
+
+// digit_text returns the one-byte text for a decimal digit 0..9.
+fn digit_text(int digit) -> string {
+    return substring("0123456789", digit, digit + 1);
+}
+
+// lowercase_byte returns the ASCII lowercase form of byte, leaving other bytes
+// unchanged.
+fn lowercase_byte(int value) -> int {
+    if (value >= 65 && value <= 90) {
+        return value + 32;
+    }
+    return value;
+}
+
+// uppercase_byte returns the ASCII uppercase form of byte, leaving other bytes
+// unchanged.
+fn uppercase_byte(int value) -> int {
+    if (value >= 97 && value <= 122) {
+        return value - 32;
+    }
+    return value;
+}
+
+// starts_with reports whether text begins with prefix. An empty prefix matches
+// every string, including the empty string.
+public fn starts_with(string text, string prefix) -> bool {
+    int prefix_size = length(prefix);
+    if (prefix_size > length(text)) {
+        return false;
+    }
+    return substring(text, 0, prefix_size) == prefix;
+}
+
+// ends_with reports whether text ends with suffix. An empty suffix matches
+// every string, including the empty string.
+public fn ends_with(string text, string suffix) -> bool {
+    int text_size = length(text);
+    int suffix_size = length(suffix);
+    if (suffix_size > text_size) {
+        return false;
+    }
+    return substring(text, text_size - suffix_size, text_size) == suffix;
+}
+
+// index_of returns the byte index of the first occurrence of needle in text, or
+// -1 when needle does not occur. An empty needle occurs at index 0.
+public fn index_of(string text, string needle) -> int {
+    int text_size = length(text);
+    int needle_size = length(needle);
+    if (needle_size == 0) {
+        return 0;
+    }
+    if (needle_size > text_size) {
+        return -1;
+    }
+    int index = 0;
+    while (index <= text_size - needle_size) {
+        if (substring(text, index, index + needle_size) == needle) {
+            return index;
+        }
+        index++;
+    }
+    return -1;
+}
+
+// contains reports whether needle occurs anywhere in text. An empty needle is
+// always contained.
+public fn contains(string text, string needle) -> bool {
+    return index_of(text, needle) >= 0;
+}
+
+// split separates text at every occurrence of separator. Adjacent separators
+// produce empty parts, and splitting an empty string yields one empty part.
+// An empty separator splits into one part per byte; the empty string then
+// yields an empty array.
+public fn split(string text, string separator) -> string[] {
+    string[] parts = new string[0];
+    int text_size = length(text);
+    int separator_size = length(separator);
+
+    if (separator_size == 0) {
+        int byte_index = 0;
+        while (byte_index < text_size) {
+            push(parts, substring(text, byte_index, byte_index + 1));
+            byte_index++;
+        }
+        return parts;
+    }
+
+    int start = 0;
+    int index = 0;
+    while (index <= text_size - separator_size) {
+        if (substring(text, index, index + separator_size) == separator) {
+            push(parts, substring(text, start, index));
+            index += separator_size;
+            start = index;
+        } else {
+            index++;
+        }
+    }
+    push(parts, substring(text, start, text_size));
+    return parts;
+}
+
+// join concatenates parts with separator between consecutive elements. An
+// empty array yields the empty string.
+public fn join(string[] parts, string separator) -> string {
+    string result = "";
+    int index = 0;
+    while (index < length(parts)) {
+        if (index > 0) {
+            result += separator;
+        }
+        result += parts[index];
+        index++;
+    }
+    return result;
+}
+
+// replace returns text with every non-overlapping occurrence of old replaced by
+// replacement. An empty old leaves text unchanged.
+public fn replace(string text, string old, string replacement) -> string {
+    int old_size = length(old);
+    if (old_size == 0) {
+        return text;
+    }
+    int text_size = length(text);
+    string result = "";
+    int index = 0;
+    while (index < text_size) {
+        if (index + old_size <= text_size &&
+            substring(text, index, index + old_size) == old) {
+            result += replacement;
+            index += old_size;
+        } else {
+            result += substring(text, index, index + 1);
+            index++;
+        }
+    }
+    return result;
+}
+
+// trim removes leading and trailing ASCII whitespace bytes.
+public fn trim(string text) -> string {
+    int start = 0;
+    int end = length(text);
+    while (start < end && ascii_space(text[start])) {
+        start++;
+    }
+    while (end > start && ascii_space(text[end - 1])) {
+        end--;
+    }
+    return substring(text, start, end);
+}
+
+// to_upper maps ASCII lowercase bytes to uppercase and leaves every other byte
+// unchanged.
+public fn to_upper(string text) -> string {
+    string result = "";
+    int index = 0;
+    while (index < length(text)) {
+        int value = text[index];
+        int upper = uppercase_byte(value);
+        if (upper != value) {
+            result += substring("ABCDEFGHIJKLMNOPQRSTUVWXYZ", upper - 65, upper - 64);
+        } else {
+            result += substring(text, index, index + 1);
+        }
+        index++;
+    }
+    return result;
+}
+
+// to_lower maps ASCII uppercase bytes to lowercase and leaves every other byte
+// unchanged.
+public fn to_lower(string text) -> string {
+    string result = "";
+    int index = 0;
+    while (index < length(text)) {
+        int value = text[index];
+        int lower = lowercase_byte(value);
+        if (lower != value) {
+            result += substring("abcdefghijklmnopqrstuvwxyz", lower - 97, lower - 96);
+        } else {
+            result += substring(text, index, index + 1);
+        }
+        index++;
+    }
+    return result;
+}
+
+// repeat returns count copies of text. A count of zero or less yields the empty
+// string.
+public fn repeat(string text, int count) -> string {
+    string result = "";
+    int index = 0;
+    while (index < count) {
+        result += text;
+        index++;
+    }
+    return result;
+}
+
+// int_to_string renders a signed 64-bit integer in decimal, including the minus
+// sign and the most negative value.
+public fn int_to_string(int value) -> string {
+    if (value == 0) {
+        return "0";
+    }
+    bool negative = value < 0;
+    string digits = "";
+    int remaining = value;
+    while (remaining != 0) {
+        int digit = remaining % 10;
+        if (digit < 0) {
+            digit = -digit;
+        }
+        digits = digit_text(digit) + digits;
+        remaining = remaining / 10;
+    }
+    if (negative) {
+        return "-" + digits;
+    }
+    return digits;
+}
+
+// parse_failure reports an invalid integer as a fatal runtime error with status
+// 1. It never returns; the trailing return keeps the checker's definite-return
+// rule satisfied.
+fn parse_failure(string text) -> int {
+    eprint("purr: invalid integer: \"" + text + "\"");
+    exit(1);
+    return 0;
+}
+
+// string_to_int parses a decimal integer. It accepts an optional leading `+` or
+// `-` followed by one or more ASCII digits, and nothing else. Empty input, a
+// sign without digits, a non-digit byte, and a value outside the signed 64-bit
+// range are fatal runtime errors.
+public fn string_to_int(string text) -> int {
+    int size = length(text);
+    if (size == 0) {
+        return parse_failure(text);
+    }
+
+    int index = 0;
+    bool negative = false;
+    if (text[0] == 45 || text[0] == 43) {
+        negative = text[0] == 45;
+        index = 1;
+    }
+    if (index == size) {
+        return parse_failure(text);
+    }
+
+    int total = 0;
+    while (index < size) {
+        int value = text[index];
+        if (!ascii_digit(value)) {
+            return parse_failure(text);
+        }
+        int digit = value - 48;
+        if (negative) {
+            if (total < -922337203685477580 ||
+                (total == -922337203685477580 && digit > 8)) {
+                return parse_failure(text);
+            }
+            total = total * 10 - digit;
+        } else {
+            if (total > 922337203685477580 ||
+                (total == 922337203685477580 && digit > 7)) {
+                return parse_failure(text);
+            }
+            total = total * 10 + digit;
+        }
+        index++;
+    }
+    return total;
+}

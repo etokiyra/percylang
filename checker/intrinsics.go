@@ -70,18 +70,28 @@ func runtimeIntrinsicFunctions() map[string]*Function {
 // the synthetic <runtime> module and the compiler's reserved runtime/pcy
 // helper modules. The paths are reserved so a user module cannot quietly gain
 // the raw surface by choosing a different file name.
-func isReservedRuntimeModulePath(path string) bool {
+func isReservedRuntimeModulePath(module *moduleInfo) bool {
+	if module == nil {
+		return false
+	}
+	path := module.path
 	if path == runtimeModulePath {
 		return true
 	}
-	return strings.HasSuffix(path, "/runtime/pcy/memory.pcy") ||
-		strings.HasSuffix(path, "/runtime/pcy/io.pcy")
+	if strings.HasSuffix(path, "/runtime/pcy/memory.pcy") ||
+		strings.HasSuffix(path, "/runtime/pcy/io.pcy") {
+		return true
+	}
+	// The standard networking module is trusted library code and uses the raw
+	// syscall surface to implement sockets. Only a module loaded from the
+	// discovered standard-library root carries TrustedIntrinsics.
+	return module.trustedIntrinsics && strings.HasSuffix(path, "/std/net.pcy")
 }
 
 // lookupRuntimeIntrinsic resolves an intrinsic only in a reserved runtime
 // module.
 func (c *checker) lookupRuntimeIntrinsic(name string) (*Function, bool) {
-	if c.current == nil || !isReservedRuntimeModulePath(c.current.path) {
+	if c.current == nil || !isReservedRuntimeModulePath(c.current) {
 		return nil, false
 	}
 	function, ok := runtimeIntrinsicFunctions()[name]

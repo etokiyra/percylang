@@ -1,0 +1,142 @@
+// std/array.pcy - array helpers over the built-in length and indexing.
+//
+// This module is part of the standard library and is licensed MIT. Percy has
+// no generics, so the helpers are named by element type: the int and string
+// families cover the common cases and follow the same rules. Every function
+// returns a fresh array when it returns an array, so callers never observe
+// aliasing between an input and a result.
+
+// contains_int reports whether needle appears in values.
+public fn contains_int(int[] values, int needle) -> bool {
+    int index = 0;
+    while (index < length(values)) {
+        if (values[index] == needle) {
+            return true;
+        }
+        index++;
+    }
+    return false;
+}
+
+// index_of_int returns the first index of needle, or -1 when absent.
+public fn index_of_int(int[] values, int needle) -> int {
+    int index = 0;
+    while (index < length(values)) {
+        if (values[index] == needle) {
+            return index;
+        }
+        index++;
+    }
+    return -1;
+}
+
+// sum_int adds every element; the empty array sums to 0.
+public fn sum_int(int[] values) -> int {
+    int total = 0;
+    int index = 0;
+    while (index < length(values)) {
+        total += values[index];
+        index++;
+    }
+    return total;
+}
+
+// copy_int returns a fresh array with the same elements.
+public fn copy_int(int[] values) -> int[] {
+    int[] result = new int[length(values)];
+    int index = 0;
+    while (index < length(values)) {
+        result[index] = values[index];
+        index++;
+    }
+    return result;
+}
+
+// reverse_int returns a fresh array in reverse order.
+public fn reverse_int(int[] values) -> int[] {
+    int[] result = new int[length(values)];
+    int index = 0;
+    while (index < length(values)) {
+        result[index] = values[length(values) - 1 - index];
+        index++;
+    }
+    return result;
+}
+
+// concat_int returns a fresh array with left's elements followed by right's.
+public fn concat_int(int[] left, int[] right) -> int[] {
+    int[] result = new int[length(left) + length(right)];
+    int index = 0;
+    while (index < length(left)) {
+        result[index] = left[index];
+        index++;
+    }
+    int offset = 0;
+    while (offset < length(right)) {
+        result[length(left) + offset] = right[offset];
+        offset++;
+    }
+    return result;
+}
+
+// contains_string reports whether needle appears in values, comparing content.
+public fn contains_string(string[] values, string needle) -> bool {
+    int index = 0;
+    while (index < length(values)) {
+        if (values[index] == needle) {
+            return true;
+        }
+        index++;
+    }
+    return false;
+}
+
+// index_of_string returns the first index of needle, or -1 when absent.
+public fn index_of_string(string[] values, string needle) -> int {
+    int index = 0;
+    while (index < length(values)) {
+        if (values[index] == needle) {
+            return index;
+        }
+        index++;
+    }
+    return -1;
+}
+
+// copy_string returns a fresh array with the same elements.
+public fn copy_string(string[] values) -> string[] {
+    string[] result = new string[length(values)];
+    int index = 0;
+    while (index < length(values)) {
+        result[index] = values[index];
+        index++;
+    }
+    return result;
+}
+
+// reverse_string returns a fresh array in reverse order.
+public fn reverse_string(string[] values) -> string[] {
+    string[] result = new string[length(values)];
+    int index = 0;
+    while (index < length(values)) {
+        result[index] = values[length(values) - 1 - index];
+        index++;
+    }
+    return result;
+}
+
+// concat_string returns a fresh array with left's elements followed by right's.
+public fn concat_string(string[] left, string[] right) -> string[] {
+    string[] result = new string[length(left) + length(right)];
+    int index = 0;
+    while (index < length(left)) {
+        result[index] = left[index];
+        index++;
+    }
+    int offset = 0;
+    while (offset < length(right)) {
+        result[length(left) + offset] = right[offset];
+        offset++;
+    }
+    return result;
+}
