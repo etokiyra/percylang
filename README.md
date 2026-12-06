@@ -21,6 +21,28 @@ longer identity is needed). Source files use the **`.pcy`** extension.
 
 ---
 
+## Install (pre-release)
+
+The one-line installer lives at [kiyra.dev/install](https://kiyra.dev/install/):
+
+```sh
+curl -fsSL https://kiyra.dev/install.sh | sh
+```
+
+It installs into `~/.percy`, verifies the release archive with SHA-256, stages
+the swap, writes `~/.percy/env`, and adds an idempotent `PATH` block to the
+shell profiles that exist. The hosted release channel is not published yet, so
+today the same script installs a checkout's native seed and standard library:
+
+```sh
+curl -fsSL https://kiyra.dev/install.sh | PERCY_INSTALL_SOURCE="$PWD" sh
+```
+
+See [`proposals/installer.md`](proposals/installer.md) for the artifact layout,
+the env and PATH design, the uninstall steps, and what must be true before the
+hosted channel becomes the primary install path. The checkout installer below
+remains the supported development path.
+
 ## Quick start
 
 On Linux x86-64 the first build needs no Go and no C compiler: the checkout
