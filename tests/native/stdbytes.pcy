@@ -1,0 +1,66 @@
+import "std/bytes.pcy";
+
+fn show_hex(string label, byte[] data) {
+    print(label, bytes_hex(data));
+}
+
+fn main() {
+    byte[] empty = new byte[0];
+    byte[] abc = string_to_bytes("abc");
+    byte[] bcd = string_to_bytes("bcd");
+    byte[] aa = string_to_bytes("aa");
+    byte[] aaa = string_to_bytes("aaa");
+
+    print("contains", bytes_contains(abc, bcd), bytes_contains(abc, aa), bytes_contains(abc, empty));
+    print("index", bytes_index_of(abc, bcd), bytes_index_of(aaa, aa), bytes_index_of(abc, empty), bytes_index_of(abc, string_to_bytes("abd")));
+
+    show_hex("slice", bytes_slice(abc, 1, 3));
+    show_hex("slice empty", bytes_slice(abc, 2, 2));
+    show_hex("concat", bytes_concat(string_to_bytes("ab"), string_to_bytes("cd")));
+    show_hex("concat empty", bytes_concat(empty, abc));
+    print("equal", bytes_equal(abc, string_to_bytes("abc")), bytes_equal(abc, bcd), bytes_equal(empty, empty));
+
+    show_hex("hex", new byte[] {
+        byte_from_int(0), byte_from_int(15), byte_from_int(16), byte_from_int(255)
+    });
+    print("hex empty", "[" + bytes_hex(empty) + "]");
+
+    match (bytes_from_hex("00ff10aB")) {
+        Ok(data) {
+            show_hex("decode", data);
+        }
+        Failed(message) {
+            print("decode failed");
+        }
+    }
+    match (bytes_from_hex("")) {
+        Ok(data) {
+            show_hex("decode empty", data);
+        }
+        Failed(message) {
+            print("decode empty failed");
+        }
+    }
+    match (bytes_from_hex("abc")) {
+        Ok(data) {
+            print("odd ok");
+        }
+        Failed(message) {
+            print("odd", message);
+        }
+    }
+    match (bytes_from_hex("zz")) {
+        Ok(data) {
+            print("bad ok");
+        }
+        Failed(message) {
+            print("bad", message);
+        }
+    }
+
+    byte[] source = string_to_bytes("xy");
+    byte[] joined = bytes_concat(source, source);
+    joined[0] = byte_from_int(65);
+    show_hex("source", source);
+    show_hex("joined", joined);
+}

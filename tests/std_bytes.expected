@@ -1,0 +1,15 @@
+contains false false true
+index -1 0 0 -1
+slice 6263
+slice empty 
+concat 61626364
+concat empty 616263
+equal true false true
+hex 000f10ff
+hex empty []
+decode 00ff10ab
+decode empty 
+odd hexadecimal text has an odd length
+bad hexadecimal text contains a non-hex digit
+source 7879
+joined 41797879

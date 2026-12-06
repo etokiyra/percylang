@@ -1,0 +1,1 @@
+error Check InvalidOperator input.txt 3 10 operator "+=" requires numeric operands, found bool

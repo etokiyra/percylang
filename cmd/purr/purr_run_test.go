@@ -403,7 +403,7 @@ func TestPercyPurrRun(t *testing.T) {
 
 func TestPercyPurrRunTempCleanup(t *testing.T) {
 	requireToolchain(t)
-	pcy := buildPurrPcyWithGo(t)
+	pcy := nativeSeedToolchain(t)
 	directory := t.TempDir()
 	source := writeRunFixture(t, directory, "hello.pcy",
 		"fn main() {\n    print(\"Hello, world!\");\n}\n")

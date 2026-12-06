@@ -1,0 +1,44 @@
+expr 7 15 struct-literal pcy_new_Point(1, 2)
+expr 7 27 int 1
+expr 7 34 int 2
+expr 8 5 assign ((pcy_var_p)->pcy_f_x = (pcy_var_p)->pcy_f_y)
+expr 8 5 member (pcy_var_p)->pcy_f_x
+expr 8 5 ident pcy_var_p
+expr 8 11 member (pcy_var_p)->pcy_f_y
+expr 8 11 ident pcy_var_p
+expr 9 20 new-array pcy_rt_array_literal(3, sizeof(int64_t), (const void *)(int64_t[]){1, 2, 3})
+expr 9 32 int 1
+expr 9 35 int 2
+expr 9 38 int 3
+expr 10 5 assign pcy_rt_i64_add_assign(&((*((int64_t *)pcy_rt_array_at(pcy_var_values, 0)))), 2)
+expr 10 5 index (*((int64_t *)pcy_rt_array_at(pcy_var_values, 0)))
+expr 10 5 ident pcy_var_values
+expr 10 12 int 0
+expr 10 18 int 2
+expr 11 29 new-map pcy_rt_map_new(sizeof(int64_t))
+expr 12 5 assign pcy_rt_map_set(pcy_var_counts, (&pcy_literal_1), &(int64_t){ 1 })
+expr 12 5 index (*((int64_t *)pcy_rt_map_at(pcy_var_counts, (&pcy_literal_1))))
+expr 12 5 ident pcy_var_counts
+expr 12 12 string (&pcy_literal_1)
+expr 12 19 int 1
+expr 13 5 assign pcy_rt_i64_add_assign(&((*((int64_t *)pcy_rt_map_at(pcy_var_counts, (&pcy_literal_1))))), 2)
+expr 13 5 index (*((int64_t *)pcy_rt_map_at(pcy_var_counts, (&pcy_literal_1))))
+expr 13 5 ident pcy_var_counts
+expr 13 12 string (&pcy_literal_1)
+expr 13 20 int 2
+expr 14 5 call (pcy_rt_print_int((pcy_var_p)->pcy_f_x), pcy_rt_print_space(), pcy_rt_print_int((*((int64_t *)pcy_rt_array_at(pcy_var_values, 0)))), pcy_rt_print_space(), pcy_rt_print_int((*((int64_t *)pcy_rt_map_at(pcy_var_counts, (&pcy_literal_1))))), pcy_rt_print_space(), pcy_rt_print_int(pcy_rt_array_length(pcy_var_values)), pcy_rt_print_newline())
+expr 14 5 ident pcy_var_print
+expr 14 11 member (pcy_var_p)->pcy_f_x
+expr 14 11 ident pcy_var_p
+expr 14 16 index (*((int64_t *)pcy_rt_array_at(pcy_var_values, 0)))
+expr 14 16 ident pcy_var_values
+expr 14 23 int 0
+expr 14 27 index (*((int64_t *)pcy_rt_map_at(pcy_var_counts, (&pcy_literal_1))))
+expr 14 27 ident pcy_var_counts
+expr 14 34 string (&pcy_literal_1)
+expr 14 40 call pcy_rt_array_length(pcy_var_values)
+expr 14 40 ident pcy_var_length
+expr 14 47 ident pcy_var_values
+=== literal pool ===
+static const pcy_string pcy_literal_1 = { 1, "a" };
+

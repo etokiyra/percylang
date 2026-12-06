@@ -1,0 +1,147 @@
+// std/bytes.pcy - byte-array helpers over the language's byte type.
+//
+// This module is part of the standard library and is licensed MIT, because it
+// is compiled into user programs. Every operation is content-based and returns
+// fresh arrays when it returns arrays, so results never alias inputs. Functions
+// are prefixed with bytes_ rather than overloading the string helpers: every
+// public declaration joins one program-wide namespace.
+// bytes_index_of returns the first index where needle occurs in data, or -1.
+// An empty needle occurs at index 0; a needle longer than the data is absent.
+public fn bytes_index_of(byte[] data, byte[] needle) -> int {
+    int data_size = length(data);
+    int needle_size = length(needle);
+    if (needle_size == 0) {
+        return 0;
+    }
+    if (needle_size > data_size) {
+        return-1;
+    }
+    int index = 0;
+    while (index <= data_size - needle_size) {
+        bool same = true;
+        int offset = 0;
+        while (offset < needle_size) {
+            if (data[index + offset] != needle[offset]) {
+                same = false;
+                break;
+            }
+            offset++;
+        }
+        if (same) {
+            return index;
+        }
+        index++;
+    }
+    return-1;
+}
+
+// bytes_contains reports whether needle occurs in data.
+public fn bytes_contains(byte[] data, byte[] needle) -> bool {
+    return bytes_index_of(data, needle) >= 0;
+}
+
+// bytes_slice returns a fresh copy of the half-open range data[start..end].
+// Out-of-range bounds are the language's ordinary slice failure.
+public fn bytes_slice(byte[] data, int start, int end) -> byte[] {
+    return data[start..end];
+}
+
+// bytes_concat returns a fresh array holding left followed by right. Empty
+// inputs are copied into exactly sized results.
+public fn bytes_concat(byte[] left, byte[] right) -> byte[] {
+    int left_size = length(left);
+    int right_size = length(right);
+    byte[] result = new byte[left_size + right_size];
+    int index = 0;
+    while (index < left_size) {
+        result[index] = left[index];
+        index++;
+    }
+    index = 0;
+    while (index < right_size) {
+        result[left_size + index] = right[index];
+        index++;
+    }
+    return result;
+}
+
+// bytes_equal reports whether two arrays hold the same bytes in the same order.
+public fn bytes_equal(byte[] left, byte[] right) -> bool {
+    if (length(left) != length(right)) {
+        return false;
+    }
+    int index = 0;
+    while (index < length(left)) {
+        if (left[index] != right[index]) {
+            return false;
+        }
+        index++;
+    }
+    return true;
+}
+
+// bytes_hex renders bytes as lowercase hexadecimal, two digits per byte. An
+// empty array yields the empty string.
+public fn bytes_hex(byte[] data) -> string {
+    string digits = "0123456789abcdef";
+    string result = "";
+    int index = 0;
+    while (index < length(data)) {
+        int value = int_from_byte(data[index]);
+        result += substring(digits, value / 16, value / 16 + 1);
+        result += substring(digits, value % 16, value % 16 + 1);
+        index++;
+    }
+    return result;
+}
+
+// BytesDecode is the hexadecimal-decoding result.
+public union BytesDecode {
+    Ok {
+        byte[] data;
+    }
+    Failed {
+        string message;
+    }
+}
+
+// hex_value returns 0..15 for an ASCII hexadecimal digit, or -1.
+fn hex_value(int character) -> int {
+    if (character >= 48 && character <= 57) {
+        return character - 48;
+    }
+    if (character >= 97 && character <= 102) {
+        return character - 87;
+    }
+    if (character >= 65 && character <= 70) {
+        return character - 55;
+    }
+    return-1;
+}
+
+// bytes_from_hex decodes lowercase or uppercase hexadecimal. An odd length or
+// a non-hexadecimal byte fails with a deterministic message.
+public fn bytes_from_hex(string text) -> BytesDecode {
+    int size = length(text);
+    if (size % 2 != 0) {
+        return BytesDecode.Failed {
+            message = "hexadecimal text has an odd length"
+        };
+    }
+    byte[] data = new byte[size / 2];
+    int index = 0;
+    while (index < size) {
+        int high = hex_value(text[index]);
+        int low = hex_value(text[index + 1]);
+        if (high < 0 || low < 0) {
+            return BytesDecode.Failed {
+                message = "hexadecimal text contains a non-hex digit"
+            };
+        }
+        data[index / 2] = byte_from_int(high * 16 + low);
+        index += 2;
+    }
+    return BytesDecode.Ok {
+        data = data
+    };
+}

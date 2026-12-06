@@ -1,0 +1,49 @@
+expr 14 12 ident pcy_var_color
+expr 16 20 int 1
+expr 19 20 int 2
+expr 25 12 ident pcy_var_value
+expr 27 20 ident pcy_var_number
+expr 30 20 int 0
+expr 36 13 int 0
+expr 37 12 binary (pcy_var_n < 3)
+expr 37 12 ident pcy_var_n
+expr 37 16 int 3
+expr 38 9 unary pcy_rt_i64_post_inc(&(pcy_var_n))
+expr 38 9 ident pcy_var_n
+expr 40 9 binary (pcy_var_n == 3)
+expr 40 9 ident pcy_var_n
+expr 40 14 int 3
+expr 41 9 assign pcy_rt_i64_add_assign(&(pcy_var_n), 1)
+expr 41 9 ident pcy_var_n
+expr 41 14 int 1
+expr 43 9 assign pcy_rt_i64_sub_assign(&(pcy_var_n), 1)
+expr 43 9 ident pcy_var_n
+expr 43 14 int 1
+expr 45 18 int 0
+expr 45 21 binary (pcy_var_i < 2)
+expr 45 21 ident pcy_var_i
+expr 45 25 int 2
+expr 45 28 unary pcy_rt_i64_post_inc(&(pcy_var_i))
+expr 45 28 ident pcy_var_i
+expr 46 13 binary (pcy_var_i == 1)
+expr 46 13 ident pcy_var_i
+expr 46 18 int 1
+expr 49 9 assign pcy_rt_i64_add_assign(&(pcy_var_n), pcy_var_i)
+expr 49 9 ident pcy_var_n
+expr 49 14 ident pcy_var_i
+expr 51 5 call (pcy_rt_print_int(pcy_fn_classify(pcy_ec_Color_Red)), pcy_rt_print_space(), pcy_rt_print_int(pcy_fn_pick(pcy_new_Value_Number(5))), pcy_rt_print_space(), pcy_rt_print_int(pcy_fn_pick(pcy_new_Value_Empty())), pcy_rt_print_space(), pcy_rt_print_int(pcy_var_n), pcy_rt_print_newline())
+expr 51 5 ident pcy_var_print
+expr 51 11 call pcy_fn_classify(pcy_ec_Color_Red)
+expr 51 11 ident pcy_var_classify
+expr 51 20 member pcy_ec_Color_Red
+expr 51 20 ident pcy_var_Color
+expr 51 32 call pcy_fn_pick(pcy_new_Value_Number(5))
+expr 51 32 ident pcy_var_pick
+expr 51 37 variant-literal pcy_new_Value_Number(5)
+expr 51 61 int 5
+expr 51 67 call pcy_fn_pick(pcy_new_Value_Empty())
+expr 51 67 ident pcy_var_pick
+expr 51 72 member pcy_new_Value_Empty()
+expr 51 72 ident pcy_var_Value
+expr 51 86 ident pcy_var_n
+=== literal pool ===

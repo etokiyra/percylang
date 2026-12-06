@@ -1,0 +1,11 @@
+fn main() {
+    int[] values = new int[] { 1, 2, 3 };
+    push(values, 4);
+    int total = 0;
+    for (int value in values) {
+        total += value;
+    }
+    map[string]int counts = new map[string]int;
+    counts["total"] = total;
+    print(counts["total"], length(values));
+}

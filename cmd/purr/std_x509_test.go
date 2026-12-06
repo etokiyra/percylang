@@ -381,7 +381,7 @@ func TestPercyX509BothPipelines(t *testing.T) {
 			cRun.status, cRun.stderr, cRun.stdout, want)
 	}
 
-	native := buildPurrPcyWithGo(t)
+	native := nativeSeedToolchain(t)
 	nativeExecutable := filepath.Join(directory, "x509-native")
 	built := runExternal(t, native, []string{"build", "--native", sourcePath, "-o", nativeExecutable}, directory, nil)
 	if built.status != 0 || built.stderr != "" {

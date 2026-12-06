@@ -1,0 +1,4 @@
+import "../outside.pcy";
+
+fn main() {
+}

@@ -1,0 +1,6 @@
+import "a.pcy";
+import "a.pcy";
+
+fn main() {
+    helper();
+}

@@ -1,0 +1,189 @@
+// std/csv.pcy - RFC 4180-style comma-separated values.
+//
+// This module is part of the standard library and is licensed MIT, because it
+// is compiled into user programs. Fields are byte strings; commas separate
+// fields, LF or CRLF ends a record, and a field that contains a comma, quote,
+// CR, or LF is quoted with doubled quotes. Parsing reports malformed input
+// through a result union instead of terminating the program.
+// CsvResult is the parsing result: the parsed records or the first syntax
+// error with its line and column.
+public union CsvResult {
+    Ok {
+        string[][] rows;
+    }
+    Failed {
+        int line;
+        int column;
+        string message;
+    }
+}
+
+// csv_needs_quotes reports whether a field must be quoted.
+fn csv_needs_quotes(string field) -> bool {
+    int index = 0;
+    while (index < length(field)) {
+        int character = field[index];
+        if (character == 44 || character == 34 || character == 10 || character == 13) {
+            return true;
+        }
+        index++;
+    }
+    return false;
+}
+
+// csv_quote_field renders one field, doubling quotes and surrounding it when
+// the field contains a comma, quote, CR, or LF.
+fn csv_quote_field(string field) -> string {
+    if (!csv_needs_quotes(field)) {
+        return field;
+    }
+    string result = "\"";
+    int index = 0;
+    while (index < length(field)) {
+        int character = field[index];
+        if (character == 34) {
+            result += "\"\"";
+        } else {
+            result += substring(field, index, index + 1);
+        }
+        index++;
+    }
+    return result + "\"";
+}
+
+// csv_encode_row renders one record without a line ending.
+public fn csv_encode_row(string[] fields) -> string {
+    string result = "";
+    int index = 0;
+    while (index < length(fields)) {
+        if (index > 0) {
+            result += ",";
+        }
+        result += csv_quote_field(fields[index]);
+        index++;
+    }
+    return result;
+}
+
+// csv_encode renders records with one LF after each record. No records yields
+// the empty string.
+public fn csv_encode(string[][] rows) -> string {
+    string result = "";
+    int index = 0;
+    while (index < length(rows)) {
+        result += csv_encode_row(rows[index]) + "\n";
+        index++;
+    }
+    return result;
+}
+
+// csv_parse parses records separated by LF or CRLF. A quoted field may contain
+// commas and newlines, and "" inside quotes is one quote. An empty input has no
+// records; a blank line is one empty field. A malformed quote, an unterminated
+// quoted field, and trailing text after a closing quote are deterministic
+// failures.
+public fn csv_parse(string text) -> CsvResult {
+    int size = length(text);
+    string[][] rows = new string[][0];
+    string[] row = new string[0];
+    int index = 0;
+    int line = 1;
+    int column = 1;
+    while (index < size) {
+        string field = "";
+        bool quoted = false;
+        if (text[index] == 34) {
+            quoted = true;
+            index++;
+            column++;
+        }
+        if (quoted) {
+            bool closed = false;
+            while (index < size) {
+                int character = text[index];
+                if (character == 34) {
+                    if (index + 1 < size && text[index + 1] == 34) {
+                        field += "\"";
+                        index += 2;
+                        column += 2;
+                    } else {
+                        index++;
+                        column++;
+                        closed = true;
+                        break;
+                    }
+                } else {
+                    if (character == 10) {
+                        line++;
+                        column = 1;
+                    } else {
+                        column++;
+                    }
+                    field += substring(text, index, index + 1);
+                    index++;
+                }
+            }
+            if (!closed) {
+                return CsvResult.Failed {
+                    line = line,
+                    column = column,
+                    message = "unterminated quoted field"
+                };
+            }
+            if (index < size && text[index] != 44 && text[index] != 10 && text[index] != 13) {
+                return CsvResult.Failed {
+                    line = line,
+                    column = column,
+                    message = "unexpected character after a quoted field"
+                };
+            }
+        } else {
+            while (index < size) {
+                int character = text[index];
+                if (character == 44 || character == 10 || character == 13) {
+                    break;
+                }
+                if (character == 34) {
+                    return CsvResult.Failed {
+                        line = line,
+                        column = column,
+                        message = "unexpected quote in an unquoted field"
+                    };
+                }
+                field += substring(text, index, index + 1);
+                index++;
+                column++;
+            }
+        }
+        push(row, field);
+        if (index >= size) {
+            break;
+        }
+        int separator = text[index];
+        if (separator == 44) {
+            index++;
+            column++;
+            continue;
+        }
+        if (separator == 13) {
+            index++;
+            if (index < size && text[index] == 10) {
+                index++;
+            }
+            line++;
+            column = 1;
+        } else {
+            index++;
+            line++;
+            column = 1;
+        }
+        push(rows, row);
+        row = new string[0];
+    }
+    if (length(row) > 0) {
+        push(rows, row);
+    }
+    return CsvResult.Ok {
+        rows = rows
+    };
+}

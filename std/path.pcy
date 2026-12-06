@@ -1,0 +1,224 @@
+// std/path.pcy - lexical POSIX path helpers for Percy.
+//
+// The functions here operate on byte strings with '/' as the separator. They
+// are pure: nothing consults the filesystem, the current directory, or the
+// environment. Cleaning and joining follow the lexical rules used by POSIX
+// path manipulation on Unix (the same results as Go's path/filepath for these
+// functions): duplicate and trailing separators collapse, "." components
+// disappear, ".." removes the preceding component when there is one, leading
+// ".." components are kept in relative paths, and an absolute path can never
+// climb above its root.
+//
+// This module is part of the standard library and is licensed MIT, because it
+// is compiled into user programs.
+// separator_byte is the one-byte '/' path separator.
+fn separator_byte() -> int {
+    return 47;
+}
+
+// is_separator reports whether value is the path separator.
+fn is_separator(int value) -> bool {
+    return value == separator_byte();
+}
+
+// dot_byte is the one-byte '.' component marker.
+fn dot_byte() -> int {
+    return 46;
+}
+
+// path_is_absolute reports whether path begins with the root separator.
+public fn path_is_absolute(string path) -> bool {
+    if (length(path) == 0) {
+        return false;
+    }
+    return is_separator(path[0]);
+}
+
+// append_component appends one cleaned component to result. count is the
+// number of components already stored, so the first one needs no separator.
+fn append_component(string result, string component, int count) -> string {
+    if (count == 0) {
+        return component;
+    }
+    return result + "/" + component;
+}
+
+// drop_last_component removes the final component and its separator from
+// result, or yields the empty string when only one component remains.
+fn drop_last_component(string result) -> string {
+    int index = length(result) - 1;
+    while (index >= 0) {
+        if (is_separator(result[index])) {
+            return substring(result, 0, index);
+        }
+        index--;
+    }
+    return "";
+}
+
+// ends_with_dotdot reports whether the final cleaned component is "..", which
+// decides whether another ".." can remove it.
+fn ends_with_dotdot(string result) -> bool {
+    int size = length(result);
+    if (size == 2) {
+        return substring(result, 0, 2) == "..";
+    }
+    if (size > 2 && is_separator(result[size - 3])) {
+        return substring(result, size - 2, size) == "..";
+    }
+    return false;
+}
+
+// path_clean returns the canonical lexical form of path. An empty path becomes ".";
+// separators are collapsed; "." components and trailing separators are
+// removed; ".." removes the preceding component when one exists, otherwise it
+// is kept for a relative path and ignored at an absolute root. A path made
+// only of separators becomes "/".
+public fn path_clean(string path) -> string {
+    int size = length(path);
+    bool absolute = path_is_absolute(path);
+    string result = "";
+    int count = 0;
+    bool last_dotdot = false;
+    int start = 0;
+    while (start <= size) {
+        int end = start;
+        while (end < size) {
+            if (is_separator(path[end])) {
+                break;
+            }
+            end++;
+        }
+        int span = end - start;
+        if (span > 0) {
+            bool dot = span == 1 && path[start] == dot_byte();
+            bool dotdot = span == 2 && path[start] == dot_byte() && path[start + 1] == dot_byte();
+            if (dotdot) {
+                if (count > 0 && !last_dotdot) {
+                    result = drop_last_component(result);
+                    count--;
+                    last_dotdot = ends_with_dotdot(result);
+                } else if (!absolute) {
+                    result = append_component(result, "..", count);
+                    count++;
+                    last_dotdot = true;
+                }
+            } else if (!dot) {
+                result = append_component(result, substring(path, start, end), count);
+                count++;
+                last_dotdot = false;
+            }
+        }
+        if (end >= size) {
+            start = size + 1;
+        } else {
+            start = end + 1;
+        }
+    }
+    if (absolute) {
+        return "/" + result;
+    }
+    if (count == 0) {
+        return ".";
+    }
+    return result;
+}
+
+// path_join joins two non-empty path elements with one separator and cleans the
+// result. An empty element contributes nothing, and joining two empty elements
+// yields the empty string.
+public fn path_join(string left, string right) -> string {
+    if (length(left) == 0 && length(right) == 0) {
+        return "";
+    }
+    if (length(left) == 0) {
+        return path_clean(right);
+    }
+    if (length(right) == 0) {
+        return path_clean(left);
+    }
+    return path_clean(left + "/" + right);
+}
+
+// path_join_all joins every non-empty element of parts with one separator and
+// cleans the result. An empty array, or an array of empty elements, yields the
+// empty string.
+public fn path_join_all(string[] parts) -> string {
+    string joined = "";
+    int count = 0;
+    int index = 0;
+    while (index < length(parts)) {
+        if (length(parts[index]) > 0) {
+            joined = append_component(joined, parts[index], count);
+            count++;
+        }
+        index++;
+    }
+    if (count == 0) {
+        return "";
+    }
+    return path_clean(joined);
+}
+
+// path_base returns the final element of path after trailing separators are
+// removed. An empty path becomes "."; a path made only of separators becomes
+// "/".
+public fn path_base(string path) -> string {
+    int size = length(path);
+    if (size == 0) {
+        return ".";
+    }
+    while (size > 1) {
+        if (!is_separator(path[size - 1])) {
+            break;
+        }
+        size--;
+    }
+    if (size == 1 && is_separator(path[0])) {
+        return "/";
+    }
+    int index = size - 1;
+    while (index >= 0) {
+        if (is_separator(path[index])) {
+            return substring(path, index + 1, size);
+        }
+        index--;
+    }
+    return substring(path, 0, size);
+}
+
+// path_dir returns every element of path except the last, cleaned. An empty
+// path, a bare name, and a relative path with no separator become "."; a path
+// whose parent is the root becomes "/".
+public fn path_dir(string path) -> string {
+    int size = length(path);
+    if (size == 0) {
+        return ".";
+    }
+    int index = size - 1;
+    while (index >= 0) {
+        if (is_separator(path[index])) {
+            return path_clean(substring(path, 0, index + 1));
+        }
+        index--;
+    }
+    return ".";
+}
+
+// path_extension returns the suffix beginning at the final dot of the last element
+// of path, including the dot. A path with no dot in its final element, an
+// empty path, and a path ending in a separator yield the empty string.
+public fn path_extension(string path) -> string {
+    int size = length(path);
+    int index = size - 1;
+    while (index >= 0) {
+        if (is_separator(path[index])) {
+            return "";
+        }
+        if (path[index] == dot_byte()) {
+            return substring(path, index, size);
+        }
+        index--;
+    }
+    return "";
+}

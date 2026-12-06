@@ -1,0 +1,8 @@
+// Greets one name.
+public fn greet(string name) -> string {
+    return "hello, " + name;
+}
+
+fn hidden() -> int {
+    return 0;
+}

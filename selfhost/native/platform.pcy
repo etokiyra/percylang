@@ -1,0 +1,137 @@
+// platform.pcy - target platform constants for the native backend.
+//
+// The native backend currently implements one target: Linux x86-64. The ELF
+// identity, segment layout, page size, and machine value are defined here
+// rather than in the ELF writer or the selector, so a second target can supply
+// its own values without changing the instruction selector or the file
+// assembler. The static-ELF layout and the x86-64 encodings remain the only
+// implemented target; see PLATFORMS.md for the port plan.
+//
+// This module is part of the Percy language runtime and is licensed MIT,
+// because it is compiled into compiled programs' compiler.
+
+// platform_name identifies the implemented target.
+public fn platform_name() -> string {
+    return "linux-amd64";
+}
+
+// elf_class is the ELF identification class byte (ELFCLASS64).
+public fn elf_class() -> int {
+    return 2;
+}
+
+// elf_data is the ELF identification data byte (little-endian).
+public fn elf_data() -> int {
+    return 1;
+}
+
+// elf_machine is the ELF header's e_machine value (EM_X86_64).
+public fn elf_machine() -> int {
+    return 62;
+}
+
+// text_base is the virtual address of the read-execute segment.
+public fn text_base() -> int {
+    return 0x400000;
+}
+
+// data_base is the virtual address of the read-write segment.
+public fn data_base() -> int {
+    return 0xf00000;
+}
+
+// header_size is the ELF header plus the two program headers.
+public fn header_size() -> int {
+    return 176;
+}
+
+// page_size is the segment alignment.
+public fn page_size() -> int {
+    return 0x1000;
+}
+
+// syscall_mmap is the target's mmap syscall number.
+public fn syscall_mmap() -> int {
+    return 9;
+}
+
+// syscall_write is the target's write syscall number.
+public fn syscall_write() -> int {
+    return 1;
+}
+
+// syscall_exit is the target's exit syscall number.
+public fn syscall_exit() -> int {
+    return 60;
+}
+
+// syscall_exit_group is the target's exit_group syscall number.
+public fn syscall_exit_group() -> int {
+    return 231;
+}
+
+// syscall_read is the target's read syscall number.
+public fn syscall_read() -> int { return 0; }
+
+// syscall_open is the target's open syscall number.
+public fn syscall_open() -> int { return 2; }
+
+// syscall_close is the target's close syscall number.
+public fn syscall_close() -> int { return 3; }
+
+// syscall_stat is the target's stat syscall number.
+public fn syscall_stat() -> int { return 4; }
+
+// syscall_fstat is the target's fstat syscall number.
+public fn syscall_fstat() -> int { return 5; }
+
+// syscall_lstat is the target's lstat syscall number.
+public fn syscall_lstat() -> int { return 6; }
+
+// syscall_poll is the target's poll syscall number.
+public fn syscall_poll() -> int { return 7; }
+
+// syscall_lseek is the target's lseek syscall number.
+public fn syscall_lseek() -> int { return 8; }
+
+// syscall_access is the target's access syscall number.
+public fn syscall_access() -> int { return 21; }
+
+// syscall_dup2 is the target's dup2 syscall number.
+public fn syscall_dup2() -> int { return 33; }
+
+// syscall_fork is the target's fork syscall number.
+public fn syscall_fork() -> int { return 57; }
+
+// syscall_execve is the target's execve syscall number.
+public fn syscall_execve() -> int { return 59; }
+
+// syscall_wait4 is the target's wait4 syscall number.
+public fn syscall_wait4() -> int { return 61; }
+
+// syscall_kill is the target's kill syscall number.
+public fn syscall_kill() -> int { return 62; }
+
+// syscall_getcwd is the target's getcwd syscall number.
+public fn syscall_getcwd() -> int { return 79; }
+
+// syscall_mkdir is the target's mkdir syscall number.
+public fn syscall_mkdir() -> int { return 83; }
+
+// syscall_rmdir is the target's rmdir syscall number.
+public fn syscall_rmdir() -> int { return 84; }
+
+// syscall_unlink is the target's unlink syscall number.
+public fn syscall_unlink() -> int { return 87; }
+
+// syscall_umask is the target's umask syscall number.
+public fn syscall_umask() -> int { return 95; }
+
+// syscall_getdents64 is the target's getdents64 syscall number.
+public fn syscall_getdents64() -> int { return 217; }
+
+// syscall_pipe2 is the target's pipe2 syscall number.
+public fn syscall_pipe2() -> int { return 293; }
+
+// syscall_getrandom is the target's getrandom syscall number.
+public fn syscall_getrandom() -> int { return 318; }

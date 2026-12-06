@@ -1,0 +1,30 @@
+module-prefix 0 -
+function 0 main pcy_fn_main
+function 0 helper pcy_fn_helper
+variable p pcy_var_p
+struct 0 Point pcy_s_Point
+field x pcy_f_x
+field label pcy_f_label
+constructor 0 Point pcy_new_Point
+argument x pcy_arg_x
+enum 0 Color pcy_e_Color
+enum-case 0 Color Red pcy_ec_Color_Red
+enum-case 0 Color Green pcy_ec_Color_Green
+union-tag 0 Value Number pcy_uc_Value_Number
+variant-field Number n pcy_v_Number_n
+variant-constructor 0 Value Number pcy_new_Value_Number
+match-temporary 0 pcy_match_0
+literal-name 1 pcy_literal_1
+object pcy_object
+tag-field pcy_tag
+module-prefix 1 1_
+function 0 main pcy_fn_main
+function 1 make pcy_fn_1_make
+function 1 other pcy_fn_1_other
+struct 1 Point pcy_s_1_Point
+constructor 1 Point pcy_new_1_Point
+field x pcy_f_x
+struct 0 Item pcy_s_Item
+struct 1 Item pcy_s_1_Item
+constructor 0 Item pcy_new_Item
+constructor 1 Item pcy_new_1_Item

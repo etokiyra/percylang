@@ -1,0 +1,197 @@
+// std/fs.pcy - filesystem tree helpers over std/io and std/path.
+//
+// This module is part of the standard library and is licensed MIT, because it
+// is compiled into user programs. Every function is recoverable: failures are
+// reported through the std/io unions instead of terminating the program, and
+// operating-system messages are the built-ins' own Go-compatible text.
+//
+// Symbolic links are never followed. Walking reports a link entry but does not
+// descend through it, and removing a tree removes the link itself rather than
+// anything it points at. This keeps recursive operations safe when a tree
+// contains links to directories outside it.
+
+import "io.pcy";
+import "path.pcy";
+// walk_collect appends the descendants of directory to paths in sorted
+// depth-first order, without following symbolic links.
+fn walk_collect(string directory, string[] paths) -> IoStatus {
+    match (list_directory(directory)) {
+        Failed(message) {
+            return IoStatus.Failed {
+                message = message
+            };
+        }
+        Ok(names) {
+            int index = 0;
+            while (index < length(names)) {
+                string child = path_join(directory, names[index]);
+                push(paths, child);
+                match (info(child)) {
+                    Failed(message) {
+                        return IoStatus.Failed {
+                            message = message
+                        };
+                    }
+                    Ok(found) {
+                        if (found.is_directory && !found.is_symlink) {
+                            match (walk_collect(child, paths)) {
+                                Failed(message) {
+                                    return IoStatus.Failed {
+                                        message = message
+                                    };
+                                }
+                                Ok(done) {
+                                }
+                            }
+                        }
+                    }
+                }
+                index++;
+            }
+        }
+    }
+    return IoStatus.Ok {
+        done = true
+    };
+}
+
+// fs_walk returns every descendant of root, root excluded, in sorted depth-first
+// order: each directory's entries are listed bytewise before the walk descends
+// into them. Symbolic links appear as entries and are not followed. A missing
+// root fails with "no such file or directory: <root>"; a root that is not a
+// directory (including a link) fails with "not a directory: <root>".
+public fn fs_walk(string root) -> IoNames {
+    match (info(root)) {
+        Failed(message) {
+            return IoNames.Failed {
+                message = message
+            };
+        }
+        Ok(found) {
+            if (!found.exists) {
+                return IoNames.Failed {
+                    message = "no such file or directory: " + root
+                };
+            }
+            if (!found.is_directory || found.is_symlink) {
+                return IoNames.Failed {
+                    message = "not a directory: " + root
+                };
+            }
+            string[] paths = new string[0];
+            match (walk_collect(root, paths)) {
+                Failed(message) {
+                    return IoNames.Failed {
+                        message = message
+                    };
+                }
+                Ok(done) {
+                }
+            }
+            return IoNames.Ok {
+                names = paths
+            };
+        }
+    }
+}
+
+// fs_walk_files returns the regular files beneath root, in the same sorted
+// depth-first order as fs_walk. Symbolic links, directories, and other entry
+// kinds are omitted.
+public fn fs_walk_files(string root) -> IoNames {
+    match (fs_walk(root)) {
+        Failed(message) {
+            return IoNames.Failed {
+                message = message
+            };
+        }
+        Ok(paths) {
+            string[] files = new string[0];
+            int index = 0;
+            while (index < length(paths)) {
+                match (info(paths[index])) {
+                    Failed(message) {
+                        return IoNames.Failed {
+                            message = message
+                        };
+                    }
+                    Ok(found) {
+                        if (found.is_file && !found.is_symlink) {
+                            push(files, paths[index]);
+                        }
+                    }
+                }
+                index++;
+            }
+            return IoNames.Ok {
+                names = files
+            };
+        }
+    }
+}
+
+// fs_ensure_directory creates path and every missing parent, like mkdir -p. An
+// existing directory is a success; an existing non-directory keeps the
+// built-in's failure. An empty path fails through the built-in.
+public fn fs_ensure_directory(string path) -> IoStatus {
+    string parent = path_dir(path);
+    if (parent != path && parent != "." && parent != "/") {
+        if (!exists(parent)) {
+            match (fs_ensure_directory(parent)) {
+                Failed(message) {
+                    return IoStatus.Failed {
+                        message = message
+                    };
+                }
+                Ok(done) {
+                }
+            }
+        }
+    }
+    return make_directory(path);
+}
+
+// fs_remove_tree removes path and, when it is a directory, everything beneath it.
+// A missing path succeeds, so cleanup is idempotent. A symbolic link is
+// removed as a link and its target is never touched.
+public fn fs_remove_tree(string path) -> IoStatus {
+    match (info(path)) {
+        Failed(message) {
+            return IoStatus.Failed {
+                message = message
+            };
+        }
+        Ok(found) {
+            if (!found.exists) {
+                return IoStatus.Ok {
+                    done = true
+                };
+            }
+            if (found.is_directory && !found.is_symlink) {
+                match (list_directory(path)) {
+                    Failed(message) {
+                        return IoStatus.Failed {
+                            message = message
+                        };
+                    }
+                    Ok(names) {
+                        int index = 0;
+                        while (index < length(names)) {
+                            match (fs_remove_tree(path_join(path, names[index]))) {
+                                Failed(message) {
+                                    return IoStatus.Failed {
+                                        message = message
+                                    };
+                                }
+                                Ok(done) {
+                                }
+                            }
+                            index++;
+                        }
+                    }
+                }
+            }
+            return remove_path(path);
+        }
+    }
+}

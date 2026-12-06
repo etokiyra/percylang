@@ -1,0 +1,6 @@
+import "input2.txt";
+
+fn main() {
+    Point p = Point { x = 1 };
+    print(p.x, label());
+}

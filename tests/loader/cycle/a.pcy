@@ -1,0 +1,4 @@
+import "main.pcy";
+
+fn a() {
+}

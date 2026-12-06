@@ -1,0 +1,22 @@
+abs 0 5 5
+minmax 3 7 -1 1
+gcd 6 0 5 6 6
+lcm 12 0 12
+pow 1024 1 1 0 -8
+isqrt 0 1 1 1 2 3 4 4
+isqrt large 1000000000 3037000499
+parse zero 0
+parse positive 42
+parse negative -42
+parse plus 7
+parse leading zeros 7
+parse max 9223372036854775807
+parse min -9223372036854775808
+parse empty failed 1 empty integer
+parse sign failed 2 expected a digit after the sign
+parse digit letter failed 3 expected a digit
+parse leading space failed 1 expected a digit
+parse trailing space failed 2 expected a digit
+parse overflow failed 1 integer out of range
+parse underflow failed 20 integer out of range
+parse or 12 -1 -1

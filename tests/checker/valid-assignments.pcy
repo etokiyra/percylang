@@ -1,0 +1,12 @@
+fn main() {
+    int count = 1;
+    count = 2;
+    count += 3;
+    count -= 4;
+    count++;
+    ++count;
+    count--;
+    --count;
+    string text = "a";
+    text += "b";
+}

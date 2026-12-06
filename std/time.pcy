@@ -1,0 +1,276 @@
+// std/time.pcy - RFC 3339 timestamps and the monotonic millisecond clock.
+//
+// This module is part of the standard library and is licensed MIT, because it
+// is compiled into user programs. Timestamps are Unix-epoch seconds in UTC;
+// formatting renders four-digit years in 0000..9999. Parsing accepts an
+// optional fractional second (its value is not kept) and a `Z` or numeric
+// offset. The monotonic clock comes from std/clock.pcy, not from the wall
+// clock.
+
+import "clock.pcy";
+import "string.pcy";
+// TimeParseResult is the RFC 3339 parsing result.
+public union TimeParseResult {
+    Ok {
+        int epoch_seconds;
+    }
+    Failed {
+        int position;
+        string message;
+    }
+}
+
+fn time_failure(int position, string message) -> TimeParseResult {
+    return TimeParseResult.Failed {
+        position = position,
+        message = message
+    };
+}
+
+// time_digit returns 0..9 for one ASCII digit, or -1.
+fn time_digit(string text, int index) -> int {
+    if (index < 0 || index >= length(text)) {
+        return-1;
+    }
+    int character = text[index];
+    if (character < 48 || character > 57) {
+        return-1;
+    }
+    return character - 48;
+}
+
+fn time_two_digits(string text, int index) -> int {
+    int high = time_digit(text, index);
+    int low = time_digit(text, index + 1);
+    if (high < 0 || low < 0) {
+        return-1;
+    }
+    return high * 10 + low;
+}
+
+fn time_four_digits(string text, int index) -> int {
+    int first = time_two_digits(text, index);
+    int second = time_two_digits(text, index + 2);
+    if (first < 0 || second < 0) {
+        return-1;
+    }
+    return first * 100 + second;
+}
+
+fn time_is_leap(int year) -> bool {
+    if (year % 4 != 0) {
+        return false;
+    }
+    if (year % 100 != 0) {
+        return true;
+    }
+    return year % 400 == 0;
+}
+
+fn time_days_in_month(int year, int month) -> int {
+    if (month == 1 || month == 3 || month == 5 || month == 7 || month == 8 || month == 10 || month == 12) {
+        return 31;
+    }
+    if (month == 4 || month == 6 || month == 9 || month == 11) {
+        return 30;
+    }
+    if (month == 2) {
+        if (time_is_leap(year)) {
+            return 29;
+        }
+        return 28;
+    }
+    return 0;
+}
+
+// time_days_from_civil converts a Gregorian date to days since 1970-01-01.
+fn time_days_from_civil(int year, int month, int day) -> int {
+    int adjusted = year;
+    if (month <= 2) {
+        adjusted--;
+    }
+    int era = adjusted / 400;
+    if (adjusted < 0 && adjusted % 400 != 0) {
+        era--;
+    }
+    int year_of_era = adjusted - era * 400;
+    int month_index = month;
+    if (month > 2) {
+        month_index -= 3;
+    } else {
+        month_index += 9;
+    }
+    int day_of_year =(153 * month_index + 2) / 5 + day - 1;
+    int day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    return era * 146097 + day_of_era - 719468;
+}
+
+// time_civil_from_days returns { year, month, day } for days since the epoch.
+fn time_civil_from_days(int days) -> int[] {
+    int shifted = days + 719468;
+    int era = shifted / 146097;
+    if (shifted < 0 && shifted % 146097 != 0) {
+        era--;
+    }
+    int day_of_era = shifted - era * 146097;
+    int year_of_era =(day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
+    int year = year_of_era + era * 400;
+    int day_of_year = day_of_era -(365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    int month_index =(5 * day_of_year + 2) / 153;
+    int day = day_of_year -(153 * month_index + 2) / 5 + 1;
+    int month = month_index + 3;
+    if (month_index >= 10) {
+        month = month_index - 9;
+    }
+    if (month <= 2) {
+        year++;
+    }
+    int[] result = new int[3];
+    result[0] = year;
+    result[1] = month;
+    result[2] = day;
+    return result;
+}
+
+fn time_pad(int value, int width) -> string {
+    string text = int_to_string(value);
+    while (length(text) < width) {
+        text = "0" + text;
+    }
+    return text;
+}
+
+// time_format_rfc3339 renders epoch seconds as a UTC RFC 3339 timestamp with a
+// `Z` suffix.
+public fn time_format_rfc3339(int epoch_seconds) -> string {
+    int days = epoch_seconds / 86400;
+    int remainder = epoch_seconds % 86400;
+    if (remainder < 0) {
+        remainder += 86400;
+        days--;
+    }
+    int[] civil = time_civil_from_days(days);
+    int hour = remainder / 3600;
+    int minute =(remainder % 3600) / 60;
+    int second = remainder % 60;
+    return time_pad(civil[0], 4) + "-" + time_pad(civil[1], 2) + "-" + time_pad(civil[2], 2) + "T" + time_pad(hour, 2) + ":" + time_pad(minute, 2) + ":" + time_pad(second, 2) + "Z";
+}
+
+// time_parse_rfc3339 parses one UTC or offset RFC 3339 timestamp into epoch
+// seconds. A fractional second is accepted and ignored. The position in a
+// failure is the one-based byte index where the problem was found.
+public fn time_parse_rfc3339(string text) -> TimeParseResult {
+    int size = length(text);
+    if (size < 19) {
+        return time_failure(1, "expected an RFC 3339 timestamp");
+    }
+    int year = time_four_digits(text, 0);
+    if (year < 0) {
+        return time_failure(1, "expected a four-digit year");
+    }
+    if (text[4] != 45) {
+        return time_failure(5, "expected '-' after the year");
+    }
+    int month = time_two_digits(text, 5);
+    if (month < 0) {
+        return time_failure(6, "expected a two-digit month");
+    }
+    if (text[7] != 45) {
+        return time_failure(8, "expected '-' after the month");
+    }
+    int day = time_two_digits(text, 8);
+    if (day < 0) {
+        return time_failure(9, "expected a two-digit day");
+    }
+    if (text[10] != 84 && text[10] != 116) {
+        return time_failure(11, "expected 'T' after the date");
+    }
+    int hour = time_two_digits(text, 11);
+    if (hour < 0) {
+        return time_failure(12, "expected a two-digit hour");
+    }
+    if (text[13] != 58) {
+        return time_failure(14, "expected ':' after the hour");
+    }
+    int minute = time_two_digits(text, 14);
+    if (minute < 0) {
+        return time_failure(15, "expected a two-digit minute");
+    }
+    if (text[16] != 58) {
+        return time_failure(17, "expected ':' after the minute");
+    }
+    int second = time_two_digits(text, 17);
+    if (second < 0) {
+        return time_failure(18, "expected a two-digit second");
+    }
+    int index = 19;
+    if (index < size && text[index] == 46) {
+        index++;
+        int digits = 0;
+        while (index < size) {
+            if (time_digit(text, index) < 0) {
+                break;
+            }
+            index++;
+            digits++;
+        }
+        if (digits == 0) {
+            return time_failure(index, "expected a fractional digit");
+        }
+    }
+    if (index >= size) {
+        return time_failure(index + 1, "expected 'Z' or a numeric offset");
+    }
+    int offset_minutes = 0;
+    if (text[index] == 90 || text[index] == 122) {
+        index++;
+    } else if (text[index] == 43 || text[index] == 45) {
+        bool negative = text[index] == 45;
+        if (index + 5 >= size) {
+            return time_failure(index + 1, "expected a two-digit offset");
+        }
+        int offset_hour = time_two_digits(text, index + 1);
+        int offset_minute = time_two_digits(text, index + 4);
+        if (offset_hour < 0 || offset_minute < 0 || text[index + 3] != 58) {
+            return time_failure(index + 1, "expected a two-digit offset");
+        }
+        if (offset_hour > 23 || offset_minute > 59) {
+            return time_failure(index + 1, "offset out of range");
+        }
+        offset_minutes = offset_hour * 60 + offset_minute;
+        if (negative) {
+            offset_minutes = -offset_minutes;
+        }
+        index += 6;
+    } else {
+        return time_failure(index + 1, "expected 'Z' or a numeric offset");
+    }
+    if (index != size) {
+        return time_failure(index + 1, "trailing characters after the timestamp");
+    }
+    if (month < 1 || month > 12) {
+        return time_failure(6, "month out of range");
+    }
+    if (day < 1 || day > time_days_in_month(year, month)) {
+        return time_failure(9, "day out of range");
+    }
+    if (hour > 23) {
+        return time_failure(12, "hour out of range");
+    }
+    if (minute > 59) {
+        return time_failure(15, "minute out of range");
+    }
+    if (second > 59) {
+        return time_failure(18, "second out of range");
+    }
+    int epoch = time_days_from_civil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second - offset_minutes * 60;
+    return TimeParseResult.Ok {
+        epoch_seconds = epoch
+    };
+}
+
+// time_now_millis reads the monotonic clock in milliseconds, or -1 when it is
+// unavailable.
+public fn time_now_millis() -> int {
+    return clock_now_millis();
+}

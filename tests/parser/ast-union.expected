@@ -1,0 +1,34 @@
+program
+  union 1 1 default Value
+    variant 2 5 Number
+      field 2 14 number
+        type-name 2 14 int
+    variant 3 5 Text
+      field 3 12 text
+        type-name 3 12 string
+  fn 6 1 default main
+    ret-none
+    block 6 11
+      var 7 5 v
+        type-name 7 5 Value
+        present
+          variant-literal 7 15 7 26 Text
+            type-name 7 15 Value
+            field-init 7 28 text
+              string 7 35 "x"
+      match 8 5
+        ident 8 12 v
+        arm 9 9 Number 1
+          binding 9 16 number
+          block 9 24
+            expr-stmt 10 13
+              call 10 13 10 18
+                ident 10 13 print
+                ident 10 19 number
+        arm 12 9 Text 1
+          binding 12 14 text
+          block 12 20
+            expr-stmt 13 13
+              call 13 13 13 18
+                ident 13 13 print
+                ident 13 19 text

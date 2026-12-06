@@ -353,7 +353,7 @@ public fn build_native(string source_path, string output_path) -> BuildResult {
                                                                         Missing { }
                                                                         Failed(message) { }
                                                                     }
-                                                                    int written = write_executable(absolute_output, to_array(bytes));
+                                                                    int written = runtime_write_executable(absolute_output, to_array(bytes));
                                                                     if (written != 0) {
                                                                         return failed_before_tree(source_path, "cannot write " + absolute_output + ": " + errno_text(-written));
                                                                     }

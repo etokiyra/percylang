@@ -1,0 +1,50 @@
+import "std/format.pcy";
+// format_probe is the driver for the Go test that compares std/format.pcy with
+// strconv and math/big. Mode "values" reads "<value> <width>" lines and prints
+// the decimal, hexadecimal, and binary renderings. Mode "parse" reads
+// "<base> <text>" lines and prints each decoded value.
+fn main() {
+    string[] arguments = argv();
+    if (length(arguments) != 3) {
+        eprint("usage: format_probe <values|parse> <cases-file>");
+        exit(1);
+    }
+    match (try_read_file(arguments[2])) {
+        Ok(text) {
+            string[] lines = split(text, "\n");
+            int count = length(lines);
+            if (count > 0 && lines[count - 1] == "") {
+                count--;
+            }
+            int index = 0;
+            while (index < count) {
+                string[] fields = split(lines[index], " ");
+                if (arguments[1] == "values") {
+                    int value = string_to_int(fields[0]);
+                    int width = string_to_int(fields[1]);
+                    print("decimal", format_decimal(value, width));
+                    print("hex", format_hex(value, width));
+                    print("binary", format_binary(value, width));
+                } else if (arguments[1] == "parse") {
+                    int base = string_to_int(fields[0]);
+                    match (format_parse_base(fields[1], base)) {
+                        Ok(value) {
+                            print("ok", value);
+                        }
+                        Failed(position, message) {
+                            print("failed", position, message);
+                        }
+                    }
+                } else {
+                    eprint("unknown mode: " + arguments[1]);
+                    exit(1);
+                }
+                index++;
+            }
+        }
+        Failed(message) {
+            eprint(message);
+            exit(1);
+        }
+    }
+}

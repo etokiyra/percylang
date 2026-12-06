@@ -1,0 +1,1 @@
+error Check DuplicateDeclaration input.txt 4 1 duplicate declaration of "main" (previously declared at 1:1)

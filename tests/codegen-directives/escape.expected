@@ -1,0 +1,13 @@
+escape "" 0
+escape "a" 1
+escape "hello world" 11
+escape "\"quoted\"" 8
+escape "back\\slash" 10
+escape "tab\there" 8
+escape "newline\nhere" 12
+escape "question\?" 9
+escape "\?\?!" 3
+escape "}" 1
+escape "\\" 1
+escape "a\nb\tc\\d\"e\?f" 11
+escape "caf\303\251" 5

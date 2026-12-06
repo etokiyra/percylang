@@ -1,0 +1,29 @@
+union Value {
+    Number {
+        int number;
+    }
+    Text {
+        string text;
+    }
+    Empty
+}
+
+fn describe(Value value) -> int {
+    match (value) {
+        Number(number) {
+            return number;
+        }
+        Text(text) {
+            return length(text);
+        }
+        Empty {
+            return 0;
+        }
+    }
+}
+
+fn main() {
+    Value number = Value.Number { number = 1 };
+    Value text = Value.Text { text = "x" };
+    print(describe(number), describe(text), describe(Value.Empty));
+}

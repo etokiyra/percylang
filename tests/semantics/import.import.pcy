@@ -1,0 +1,7 @@
+public struct Point {
+    int x;
+}
+
+public fn label() -> string {
+    return "point";
+}

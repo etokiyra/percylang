@@ -1,0 +1,4 @@
+import "d2/b.pcy";
+
+fn a() {
+}

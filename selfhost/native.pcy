@@ -37,6 +37,7 @@ import "loader/loader.pcy";
 import "checker/checker.pcy";
 import "checker/model.pcy";
 import "checker/state.pcy";
+import "native/buffer.pcy";
 import "native/ir.pcy";
 import "native/text.pcy";
 import "native/lower.pcy";

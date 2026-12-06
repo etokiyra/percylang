@@ -9,9 +9,9 @@ compilation model. The Go reference and the Percy-written toolchain both
 implement this surface: the reference lexer, parser, checker, C generator, and C
 runtime, and the Percy lexer, parser, checker, loader, C generator, and native
 backend that writes static ELF64 executables. `purr build` and `purr run` use the
-native backend by default and need no C compiler. A complete standard library, a
-package ecosystem, and a Go-free bootstrap remain future work; the first
-standard-library module is `std/string.pcy` (Section 20.9).
+native backend by default and need no C compiler. A complete standard library,
+the hosted package ecosystem, and a Go-free bootstrap remain future work; the
+first standard-library module is `std/string.pcy` (Section 20.9).
 
 ---
 
@@ -713,9 +713,8 @@ outcome here.
 - The native backend that writes static ELF64 executables is implemented and is
   the default for the shipped `purr`; the C backend remains the frozen
   reference. Self-hosting is complete at the C level and at the native stage
-  fixpoint, but Go still builds stage 1. The first standard-library module is
-  `std/string.pcy` (Section 20.9); the rest of the standard library is not
-  implemented.
+  fixpoint, but Go still builds stage 1. The standard library currently
+  provides twenty-eight modules (Sections 20.9-20.32).
 
 ---
 
@@ -1899,9 +1898,9 @@ targets the host platform; cross-compilation and Windows are **not** supported.
   sees them. The match is on the canonical path suffix, and the two file names
   are reserved: another file with either name and an intrinsic call is checked
   as a runtime helper, so the names are part of the compiler's boundary.
-  `runtime/pcy/io.pcy` exposes `write_executable(path, data)` (mode `0755`) and
-  `write_bytes(path, data)` (mode `0644`), both implemented over the `syscall`
-  intrinsic; `purr`'s native build path uses `write_executable` to create its
+  `runtime/pcy/io.pcy` exposes `runtime_write_executable(path, data)` (mode `0755`) and
+  `runtime_write_bytes(path, data)` (mode `0644`), both implemented over the `syscall`
+  intrinsic; `purr`'s native build path uses `runtime_write_executable` to create its
   ELF. Both helpers return `0` on success or a negative errno.
 - Intrinsic names resolve only while checking `<runtime>`. In every other
   module they are ordinary names: an undeclared intrinsic call is the ordinary
@@ -1956,9 +1955,9 @@ targets the host platform; cross-compilation and Windows are **not** supported.
 10. Optimization is left to the system C compiler; the compiler passes no
     optimization level of its own.
 11. Self-hosting is not complete, and a complete standard library is not
-    implemented; `std/string.pcy` is the first standard-library module
-    (Section 20.9). A Go-free bootstrap and the rest of the ecosystem remain on
-    the roadmap recorded in AGENTS.md.
+    implemented; twenty-eight modules exist (Sections 20.9-20.32). A Go-free
+    bootstrap and the rest of the ecosystem remain on the roadmap recorded in
+    AGENTS.md.
 12. Arrays are GC-managed references with pointer-copy assignment; elements are
     zero-initialized; access is bounds-checked at runtime (Section 21).
 13. A program may span several modules; a file is a module, imports resolve by
@@ -2195,9 +2194,10 @@ does not change the language's built-in set.
 ### 20.10 Standard library: `std/net.pcy`
 
 `std/net.pcy` implements minimal IPv4 TCP client sockets in Percy over the
-compiler-reserved `syscall` intrinsic. Only the copy loaded from the configured
-standard-library root is trusted to use the raw surface; an ordinary user module
-still cannot call `syscall`, `address_of`, or the raw memory intrinsics.
+compiler-reserved `syscall` intrinsic. Only the copies of `std/net.pcy` and
+`std/clock.pcy` loaded from the configured standard-library root are trusted to
+use the raw surface; an ordinary user module still cannot call `syscall`,
+`address_of`, or the raw memory intrinsics.
 
 - `tcp_connect(host, port) -> NetConnectResult` accepts a dotted IPv4 literal, a
   host name resolved through DNS A records, or `localhost`, and a port in
@@ -2441,9 +2441,9 @@ int and string value families are named separately and follow identical rules.
 | `copy_int(values)` / `copy_string(values)` | fresh map with the same entries |
 
 The `keys_*` and `values_*` order is the map's iteration order and is
-deliberately unspecified; the `sorted_keys_*` helpers sort bytewise using a
-local comparison, so sorting does not depend on language-level string
-ordering. `merge_*` and `copy_*` allocate fresh maps, so mutating a result
+deliberately unspecified; the `sorted_keys_*` helpers sort bytewise through
+`std/sort.pcy`'s stable merge sort, so sorting does not depend on
+language-level string ordering. `merge_*` and `copy_*` allocate fresh maps, so mutating a result
 never changes an input. An empty map yields empty arrays, and `get_or_*`
 distinguishes a present zero value from an absent key.
 
@@ -2453,6 +2453,447 @@ maps, merge precedence, copy independence, and the string family. It runs
 through the reference C pipeline, the fully Percy-written pipeline
 (`TestPercyLoaderStandardMapFullPipeline`, two modules), and the native
 backend via `tests/native/stdmap.pcy`.
+
+### 20.17 Standard library: `std/path.pcy`
+
+`std/path.pcy` provides pure, lexical path helpers over the language's
+byte-oriented strings. `/` is the only separator; nothing consults the
+filesystem, the working directory, or the environment; and the results match
+the POSIX lexical behavior of Go's `path/filepath` for these functions.
+
+| Function | Result |
+| --- | --- |
+| `path_is_absolute(path)` | `bool`; true when the first byte is `/` |
+| `path_clean(path)` | canonical lexical form; collapses separators, removes `.` and trailing separators, folds `..` lexically, keeps leading `..` in relative paths, and never climbs above the root |
+| `path_join(left, right)` | joins two elements with one separator and cleans; two empty elements yield `""` |
+| `path_join_all(parts)` | joins every non-empty element and cleans; an empty selection yields `""` |
+| `path_base(path)` | final element after trailing separators; an empty path is `"."` and separators-only is `"/"` |
+| `path_dir(path)` | every element except the last, cleaned; a bare name is `"."` |
+| `path_extension(path)` | suffix from the final dot of the last element, including the dot; `""` when absent |
+
+Every public declaration joins one shared program namespace, so the helpers
+carry a `path_` prefix: `std/string.pcy` already exports `join`, and the
+compiler's own loader declares `join_path`. Cleaning is lexical:
+`path_clean("a/../../b")` is `"../b"` and `path_clean("/a/../b")` is `"/b"`
+regardless of what exists on disk.
+
+`tests/std_path.pcy` covers empty and root paths, dot and dot-dot components,
+duplicate and trailing separators, leading parent components, absolute
+climbing, joining, base, dir, and extension edges. It runs through the
+reference C pipeline, the fully Percy-written pipeline
+(`TestPercyLoaderStandardPathFullPipeline`, two modules), and the native
+backend via `tests/native/stdpath.pcy`. `TestStdPathMatchesFilepath` compares
+400 generated cases plus the fixed edges with Go's `path/filepath` through both
+the C pipeline and the native backend.
+
+### 20.18 Standard library: `std/sort.pcy`
+
+`std/sort.pcy` provides stable ascending sorts for `int[]` and `string[]`.
+Percy has no generics, so the int and string families are named separately.
+
+| Function | Result |
+| --- | --- |
+| `sort_int(values)` | orders an `int[]` in place, signed ascending |
+| `sort_string(values)` | orders a `string[]` in place, bytewise ascending |
+| `sorted_int(values)` | fresh ascending copy; the input is unchanged |
+| `sorted_string(values)` | fresh bytewise-ascending copy; the input is unchanged |
+
+The implementation is a stable merge sort with one scratch array; equal
+elements keep their relative order. Ints compare by signed value, and strings
+compare bytewise: a shorter prefix comes first and bytes compare as unsigned
+values, so `"A"` sorts before `"a"` and `"ab"` before `"abc"`. Empty and
+one-element arrays are already sorted.
+
+`tests/std_sort.pcy` covers empty, single-element, ordered, reversed, and
+duplicate int arrays, the string byte order with empty strings and prefixes,
+and the copy independence of `sorted_*`. It runs through the reference C
+pipeline, the fully Percy-written pipeline
+(`TestPercyLoaderStandardSortFullPipeline`, three modules including
+`std/string.pcy`), and the native backend via `tests/native/stdsort.pcy`.
+`TestStdSortMatchesGoSort` compares 300 generated integers and 300 generated
+strings (with duplicates and empty strings) against Go's `sort.Ints` and
+`sort.Strings` through both the C pipeline and the native backend.
+
+### 20.19 Standard library: `std/fs.pcy`
+
+`std/fs.pcy` builds recoverable tree operations over `std/io.pcy` and
+`std/path.pcy`.
+
+| Function | Result |
+| --- | --- |
+| `fs_walk(root)` | `IoNames`; every descendant of root, root excluded, sorted depth-first |
+| `fs_walk_files(root)` | `IoNames`; the regular files from `fs_walk`, in the same order |
+| `fs_ensure_directory(path)` | `IoStatus`; creates path and every missing parent (`mkdir -p`) |
+| `fs_remove_tree(path)` | `IoStatus`; removes one file or a whole directory tree |
+
+The `fs_` prefix follows the same shared-namespace rule as `std/path`; the
+compiler's installer already declares `ensure_directory` and `remove_tree`.
+Symbolic links are never followed: `fs_walk` lists a link entry without
+descending into it, `fs_walk_files` omits links, and `fs_remove_tree` removes
+the link itself rather than its target. A missing `fs_remove_tree` target
+succeeds, so cleanup is idempotent. `fs_walk` reports
+`no such file or directory: <root>` for a missing root and
+`not a directory: <root>` for a file or link root; operating-system failures
+keep the built-ins' own messages.
+
+`tests/std_fs.pcy` covers nested parent creation, repeated
+`fs_ensure_directory` and `fs_remove_tree`, the walk order, the regular-file
+subset, an existing-file `fs_ensure_directory` failure, and walk failures for a
+file and a missing root. It runs through the reference C pipeline, the fully
+Percy-written pipeline (`TestPercyLoaderStandardFsFullPipeline`, five modules
+including `std/io` and `std/path`), and the native backend via
+`tests/native/stdfs.pcy`. `TestStdFsMatchesWalk` builds random trees and
+compares `fs_walk`, `fs_walk_files`, `fs_ensure_directory`, and
+`fs_remove_tree` with an independent operating-system walk through both
+pipelines, and verifies that removing a tree containing a symbolic link leaves
+the link's target untouched.
+
+### 20.20 Standard library: `std/os.pcy`
+
+`std/os.pcy` wraps the recoverable environment, process, and
+temporary-directory built-ins in stable `Os*` result unions.
+
+| Function | Result |
+| --- | --- |
+| `os_env(name)` | `OsEnvironment`; `Set { value }` or `Unset`; empty names and names containing `=` are unset |
+| `os_env_or(name, fallback)` | the variable's value, or fallback when unset |
+| `os_run(program, arguments)` | `OsRun`; direct execution with inherited environment, working directory, and standard streams |
+| `os_run_capture(program, arguments)` | `OsCapture`; status plus captured stdout and stderr, stdin at `/dev/null`, 16 MiB per stream |
+| `os_temp_directory(prefix)` | `OsTempDirectory`; a fresh absolute directory under `$TMPDIR` or `/tmp` |
+| `os_succeeded(status)` | `bool`; true only for status zero |
+
+There is no shell and no `PATH` search: `program` is executed directly, so a
+bare name resolves against the current directory. A normal exit and a signal
+termination are both `Ok` with the runtime's status mapping (`0..255` or
+`128 + signal`); only a failure to start the program is `Failed`, keeping the
+`fork/exec <program>: <reason>` text. The `os_` and `Os` prefixes follow the
+shared-namespace rule used by `std/path` and `std/fs`.
+
+`tests/std_os.pcy` covers unset and invalid environment names, the fallback
+helper, zero and nonzero exits, a missing program, captured stdout/stderr and
+empty streams, success predicates, a temporary directory round trip through
+`std/io` and `std/fs`, and rejected prefixes. It runs through the reference C
+pipeline, the fully Percy-written pipeline
+(`TestPercyLoaderStandardOsFullPipeline`, six modules), and the native backend
+via `tests/native/stdos.pcy`. `TestStdOsMatchesSystem` compares set, empty, and
+unset environment lookups, exit statuses, inherited child output, captured
+streams (including bytes above `0x7F` and NUL rejection), a missing program,
+and valid and invalid temporary prefixes with the operating system through both
+pipelines.
+
+### 20.21 Standard library: `std/platform.pcy`
+
+`std/platform.pcy` is the std-visible side of the platform seam. It exposes the
+Linux x86-64 constants `std/net.pcy` needs as functions, so the module carries
+no inline syscall numbers:
+
+| Function | Value |
+| --- | --- |
+| `linux_clock_gettime()` / `linux_clock_monotonic()` | `228` / `1` |
+| `linux_poll()` / `linux_pollin()` | `7` / `1` |
+| `linux_socket()` / `linux_connect()` | `41` / `42` |
+| `linux_close()` / `linux_write()` / `linux_read()` | `3` / `1` / `0` |
+| `linux_af_inet()` / `linux_sock_dgram()` / `linux_sock_stream()` | `2` / `2` / `1` |
+
+The functions cover exactly the constants `std/net.pcy` uses today; `sendto`,
+`recvfrom`, and `setsockopt` numbers are added when a module needs them. The
+module is Linux x86-64 only, matching the native backend and runtime; a second
+platform supplies its own module with the same names. `TestStdNetSyscallsUsePlatform`
+rejects an inline syscall number in `std/net.pcy`.
+
+### 20.22 Standard library: `std/bytes.pcy`
+
+`std/bytes.pcy` provides content-oriented helpers for `byte[]` values.
+
+| Function | Result |
+| --- | --- |
+| `bytes_index_of(data, needle)` | first index of `needle`, `0` for an empty needle, `-1` when absent |
+| `bytes_contains(data, needle)` | `bool`; equivalent to `bytes_index_of(...) >= 0` |
+| `bytes_slice(data, start, end)` | fresh copy of the half-open range; ordinary slice bounds failures |
+| `bytes_concat(left, right)` | fresh array holding `left` then `right` |
+| `bytes_equal(left, right)` | content and length equality |
+| `bytes_hex(data)` | lowercase hexadecimal, two digits per byte |
+| `bytes_from_hex(text)` | `BytesDecode`; `Ok { data }`, or `Failed` for odd length or a non-hex digit |
+
+Array results are always freshly allocated, so changing a result never changes an
+input. `bytes_from_hex` accepts either case and returns deterministic failure
+messages (`hexadecimal text has an odd length`,
+`hexadecimal text contains a non-hex digit`) instead of a fatal runtime error.
+The names carry the `bytes_` prefix because every public declaration joins one
+program-wide namespace and `std/string.pcy` already owns the unprefixed string
+operations.
+
+`tests/std_bytes.pcy` covers empty arrays and needles, repeated-byte overlap,
+slices including an empty range, concatenation and alias independence, equality,
+hex round trips with uppercase input, empty decoding, and both failure paths. It
+runs through the reference C pipeline, the fully Percy-written pipeline
+(`TestPercyLoaderStandardBytesFullPipeline`, two modules), and the native backend
+via `tests/native/stdbytes.pcy`.
+
+### 20.23 Standard library: `std/encoding.pcy`
+
+`std/encoding.pcy` provides base64 over `byte[]` values.
+
+| Function | Result |
+| --- | --- |
+| `base64_encode(data)` | standard RFC 4648 alphabet with `=` padding |
+| `base64_decode(text)` | `Base64Decode`; `Ok { data }`, or `Failed` with a deterministic message |
+
+Decoding accepts padded and unpadded text. It rejects text whose unpadded length
+is one more than a multiple of four, padded text whose total length is not a
+multiple of four, `=` anywhere except a final group of one or two, more than two
+padding bytes, and any byte outside the alphabet. The failure messages are
+`base64 text has an invalid length`, `base64 text contains a non-alphabet
+character`, and `base64 text has misplaced padding`. Empty text decodes to an
+empty array.
+
+`tests/std_encoding.pcy` covers the RFC 4648 one-through-four-byte vectors, all
+256 byte values with a round trip, unpadded input, empty input, and every failure
+path. It runs through the reference C pipeline, the fully Percy-written pipeline
+(`TestPercyLoaderStandardEncodingFullPipeline`, three modules including
+`std/bytes.pcy`), and the native backend via `tests/native/stdencoding.pcy`.
+
+### 20.24 Standard library: `std/csv.pcy`
+
+`std/csv.pcy` provides RFC 4180-style comma-separated values over `string[][]`.
+
+| Function | Result |
+| --- | --- |
+| `csv_encode_row(fields)` | one record, quoting fields that contain `,`, `"`, CR, or LF and doubling quotes |
+| `csv_encode(rows)` | records separated by LF with a final LF; no records yields `""` |
+| `csv_parse(text)` | `CsvResult`; `Ok { rows }`, or `Failed { line, column, message }` |
+
+Parsing accepts LF and CRLF record endings and quoted fields containing commas
+and newlines. An empty input has no records; a blank line is one empty field; a
+trailing newline does not create an extra record. An unquoted quote, an
+unterminated quoted field, and text after a closing quote fail with
+`unexpected quote in an unquoted field`, `unterminated quoted field`, and
+`unexpected character after a quoted field` at the current line and column.
+
+`tests/std_csv.pcy` covers encoding simple and quoted fields, parsing simple,
+quoted, multiline, CRLF, empty, blank-line, and trailing-comma inputs, and all
+three failure paths. It runs through the reference C pipeline, the fully
+Percy-written pipeline (`TestPercyLoaderStandardCsvFullPipeline`, three modules
+including `std/bytes.pcy`), and the native backend via
+`tests/native/stdcsv.pcy`.
+
+### 20.25 Standard library: `std/json.pcy`
+
+`std/json.pcy` provides ordered JSON values, encoding, and decoding.
+
+| Item | Result |
+| --- | --- |
+| `JsonValue` | `Null`, `Bool`, `Number` (signed 64-bit integer), `Text`, `Array`, `Object` |
+| `json_encode(value)` | deterministic JSON text; object members keep their array order |
+| `json_decode(text)` | `JsonParseResult`; `Ok { value }`, or `Failed { line, column, message }` |
+
+Encoding escapes quotes, backslashes, and control bytes (`\b`, `\t`, `\n`,
+`\f`, `\r`, or `\u00XX`). Decoding accepts whitespace, LF/CRLF, JSON string
+escapes, four-digit `\u` escapes (encoded as UTF-8), arrays, objects, and
+`true`/`false`/`null`, and rejects trailing text after the value. Fractional and
+exponent numbers report `fractional and exponent numbers are not supported yet`;
+surrogate escapes report `unicode surrogate escapes are not supported`; nesting
+deeper than 128 reports `nesting is too deep`. All failures carry one-based line
+and column positions.
+
+`tests/std_json.pcy` covers every value kind, control-character escaping, ordered
+object encoding, nested round trips, whitespace, `\u` decoding, and fifteen
+failure paths (empty input, invalid literal, unterminated string/object/array,
+bad escapes, surrogate, leading zero, fraction, exponent, missing colon,
+trailing array/object commas, trailing text, and a raw control byte). It runs
+through the reference C pipeline, the fully Percy-written pipeline
+(`TestPercyLoaderStandardJsonFullPipeline`, three modules including
+`std/string.pcy`), and the native backend via `tests/native/stdjson.pcy`.
+
+### 20.26 Standard library: `std/clock.pcy`
+
+`std/clock.pcy` is the monotonic clock over the trusted syscall surface.
+
+| Function | Result |
+| --- | --- |
+| `clock_now_millis()` | `CLOCK_MONOTONIC` in milliseconds, or `-1` when unavailable |
+
+It imports `std/platform.pcy` for the `clock_gettime` and `CLOCK_MONOTONIC`
+constants and reads a 16-byte `timespec`. Like `std/net.pcy`, only the copy
+loaded from the configured standard-library root may call `syscall`,
+`address_of`, or the raw memory intrinsics.
+
+### 20.27 Standard library: `std/time.pcy`
+
+`std/time.pcy` formats and parses RFC 3339 timestamps and exposes the
+monotonic clock.
+
+| Function | Result |
+| --- | --- |
+| `time_format_rfc3339(epoch_seconds)` | UTC `YYYY-MM-DDTHH:MM:SSZ`; years `0000..9999` |
+| `time_parse_rfc3339(text)` | `TimeParseResult`; `Ok { epoch_seconds }`, or `Failed { position, message }` |
+| `time_now_millis()` | `clock_now_millis()`, the monotonic millisecond clock |
+
+Parsing accepts LF-free RFC 3339 text with `T`/`t`, an optional fractional
+second (accepted and not kept), and `Z`/`z` or a `+HH:MM`/`-HH:MM` offset,
+converting the result to UTC epoch seconds. It validates the calendar date
+(including leap years), hour, minute, second, and offset ranges and reports the
+one-based byte position of the first error. `epoch_seconds` formatting handles
+negative epochs.
+
+`tests/std_time.pcy` covers epoch and negative-epoch formatting, UTC and offset
+parsing, leap day, lowercase `t`/`z`, fractional input, nine failure paths, and
+the monotonic clock (available and non-decreasing). It runs through the
+reference C pipeline, the fully Percy-written pipeline
+(`TestPercyLoaderStandardTimeFullPipeline`, five modules including
+`std/clock.pcy`, `std/platform.pcy`, and `std/string.pcy`), and the native
+backend via `tests/native/stdtime.pcy`.
+
+### 20.28 Standard library: `std/math.pcy`
+
+`std/math.pcy` provides integer helpers and recoverable integer parsing.
+
+| Function | Result |
+| --- | --- |
+| `math_abs(value)` | absolute value; the most negative integer is returned unchanged |
+| `math_min(left, right)` / `math_max(left, right)` | the smaller / larger value |
+| `math_gcd(left, right)` | non-negative greatest common divisor; `gcd(0, 0)` is 0 |
+| `math_lcm(left, right)` | least common multiple, or 0 when either value is 0; products wrap |
+| `math_pow(base, exponent)` | exponentiation by squaring; negative exponent yields 0, `0^0` is 1, products wrap |
+| `math_isqrt(value)` | floor square root; a negative value yields 0 |
+| `math_parse_int(text)` | `MathParseResult`; `Ok { value }`, or `Failed { position, message }` |
+| `math_parse_int_or(text, fallback)` | the parsed value, or fallback on failure |
+
+Parsing accepts an optional `+`/`-`, decimal digits, leading zeros, and the full
+signed 64-bit range including the most negative integer. Empty text, a sign
+without digits, whitespace, non-digits, and overflow/underflow fail with a
+one-based byte position and `empty integer`, `expected a digit after the sign`,
+`expected a digit`, or `integer out of range`.
+
+`tests/std_math.pcy` covers every helper, the zero and sign edges, large square
+roots, the full integer range, leading zeros, both overflow directions, and the
+fallback helper. It runs through the reference C pipeline, the fully
+Percy-written pipeline (`TestPercyLoaderStandardMathFullPipeline`, two modules),
+and the native backend via `tests/native/stdmath.pcy`.
+
+### 20.29 Standard library: `std/text.pcy`
+
+`std/text.pcy` provides fixed-width padding, word wrapping, and byte-safe
+case-insensitive comparison over `std/string`.
+
+| Function | Result |
+| --- | --- |
+| `text_pad_left(text, width)` | left-pads with spaces to `width` bytes; longer text is unchanged |
+| `text_pad_right(text, width)` | right-pads with spaces |
+| `text_pad_center(text, width)` | centers, with an odd extra space on the right |
+| `text_wrap(text, width)` | wraps each explicit line to at most `width` bytes |
+| `text_equal_ignore_case(left, right)` | folds ASCII letters with `to_lower` and compares |
+
+Wrapping treats spaces and tabs as word separators, joins fitting words with
+one space, collapses separator runs, preserves explicit newlines and empty
+lines, and hard-breaks a word longer than the width. A width of zero or less
+returns the text unchanged. Case-insensitive comparison only folds ASCII
+letters; bytes above `0x7F` compare unchanged, so it is safe for arbitrary byte
+strings.
+
+`tests/std_text.pcy` covers left/right/center padding below, at, and above the
+width, word and hard-word wrapping, width one, explicit blank lines, separator
+collapsing, the zero-width passthrough, and ASCII/non-ASCII case pairs. It runs
+through the reference C pipeline, the fully Percy-written pipeline
+(`TestPercyLoaderStandardTextFullPipeline`, three modules including
+`std/string.pcy`), and the native backend via `tests/native/stdtext.pcy`.
+
+### 20.30 Standard library: `std/rand.pcy`
+
+`std/rand.pcy` provides a deterministic SplitMix64 generator. Seeded with the
+same value, every helper produces the same numbers on every run and platform,
+which makes randomized tests reproducible. The generator is not cryptographic.
+
+| Function | Result |
+| --- | --- |
+| `rand_seed(seed)` | a `RandState` holding the seed |
+| `rand_next(state)` | advances the state and returns the next 64-bit value |
+| `rand_below(state, bound)` | `RandInt`; uniform `0..bound-1`, or a failure for a non-positive bound |
+| `rand_between(state, low, high)` | `RandInt`; uniform `low..high` inclusive, or a failure for an empty or too-large range |
+| `rand_bool(state)` | a fair coin flip |
+| `rand_shuffle_int(values, state)` | a fresh uniformly shuffled copy; the input is unchanged |
+
+Bounded generation uses rejection sampling over the generator's high 63 bits,
+so values are uniform and no modulo bias occurs. `rand_between` requires a range
+of at most 9223372036854775807 values, so `high - low + 1` cannot wrap; wider
+ranges fail with `random range is too large`. A non-positive bound fails with
+`random bound must be positive, found <n>`, and `high < low` fails with
+`empty random range: <low> exceeds <high>`. `RandState` is a mutable struct, so
+passing it to a helper advances it in place.
+
+`tests/std_rand.pcy` pins the first values of a fixed seed, the repeated-seed
+prefix, a different seed, bounded draws, inclusive negative ranges, coin flips,
+a shuffle and its unchanged input, and every failure path. It runs through the
+reference C pipeline, the fully Percy-written pipeline
+(`TestPercyLoaderStandardRandFullPipeline`, four modules including `std/array`
+and `std/string`), and the native backend via `tests/native/stdrand.pcy`.
+`TestStdRandMatchesSplitMix64` runs `purr/rand_probe.pcy` through both pipelines
+over fixed edge cases and sixty generated seeds, bounds, and ranges, comparing
+every raw, bounded, and ranged draw with an independent Go SplitMix64
+implementation byte for byte.
+
+### 20.31 Standard library: `std/format.pcy`
+
+`std/format.pcy` renders integers and decodes text in an arbitrary base.
+
+| Function | Result |
+| --- | --- |
+| `format_decimal(value, width)` | signed base-ten text; a positive width zero-pads to at least that many bytes, counting the sign |
+| `format_hex(value, width)` | the 64-bit two's-complement bit pattern in lowercase hexadecimal with no leading zeros; a positive width zero-pads |
+| `format_binary(value, width)` | the same bit pattern in binary; a positive width zero-pads |
+| `format_parse_base(text, base)` | `FormatParseResult`; `Ok { value }` or `Failed { position, message }` |
+
+Formatting never truncates: a width smaller than the natural text leaves it
+unchanged, and `-1` renders as `ffffffffffffffff` in hexadecimal and as
+sixty-four ones in binary, because the value is a 64-bit bit pattern rather
+than a sign-and-magnitude form. `format_decimal` handles the most negative
+integer without overflowing.
+
+`format_parse_base` accepts an optional `+`/`-`, digits in base 2 through 36,
+and both letter cases, so `ff`, `FF`, and `-ff` all decode. The full signed
+64-bit range parses. Failures carry a one-based byte position:
+`base <n> is outside 2..36`, `empty number`,
+`expected a digit after the sign`, `invalid digit for base <n>`, and
+`integer out of range` for both overflow directions.
+
+`tests/std_format.pcy` pins decimal, hexadecimal, and binary rendering at,
+below, and above natural width, both integer extremes, base-2 through base-36
+decoding, both letter cases, a signed hexadecimal value, and every failure path.
+It runs through the reference C pipeline, the fully Percy-written pipeline
+(`TestPercyLoaderStandardFormatFullPipeline`, three modules including
+`std/string`), and the native backend via `tests/native/stdformat.pcy`.
+`TestStdFormatMatchesGo` runs `purr/format_probe.pcy` through both pipelines over
+207 value cases and 67 parse cases, comparing every rendering with `strconv`
+and every decode with `math/big` byte for byte.
+
+### 20.32 Standard library: `std/set.pcy`
+
+`std/set.pcy` provides string sets over the built-in map representation. A set
+is a `map[string]bool` whose keys are the members and whose values are always
+true, so membership and insertion reuse the runtime's hash index.
+
+| Function | Result |
+| --- | --- |
+| `set_add(set, value)` | inserts `value`; true when it was absent |
+| `set_remove(set, value)` | deletes `value`; true when it was present |
+| `set_contains(set, value)` / `set_size(set)` / `set_is_empty(set)` | membership queries |
+| `set_values(set)` | members in unspecified order |
+| `set_sorted_values(set)` | members sorted bytewise ascending through `std/sort` |
+| `set_copy(set)` | a fresh set with the same members |
+| `set_union(left, right)` / `set_intersection(left, right)` / `set_difference(left, right)` | fresh result sets |
+| `set_is_subset(left, right)` / `set_equal(left, right)` | structural comparison |
+
+The mutating helpers affect only the set passed in. Union, intersection,
+difference, and copy always allocate a fresh map, so a result never aliases its
+inputs. Iteration order is explicitly unspecified; deterministic output should
+use `set_sorted_values`.
+
+`tests/std_set.pcy` covers the empty set, duplicate adds, present and absent
+removes and lookups, unions, intersections, differences, input independence,
+copy independence, equality, subset and non-subset cases, and empty-set edges.
+It runs through the reference C pipeline, the fully Percy-written pipeline
+(`TestPercyLoaderStandardSetFullPipeline`, three modules including `std/sort`),
+and the native backend via `tests/native/stdset.pcy`.
 
 ---
 
@@ -4511,7 +4952,11 @@ checker.pcy:2:17: undefined name "missing"
   whole identifier.
 - A duplicate top-level function or type carries a related span for its
   earlier declaration. The renderer appends a second excerpt with its own
-  underline and `previous declaration of "<name>"` note.
+  underline and `previous declaration of "<name>"` note. A call with the wrong
+  number of arguments to a user-defined function carries the same second
+  excerpt for the function's declaration with a
+  `function "<name>" is declared here` note; built-in arity errors keep the
+  single span because they have no user declaration.
 - Other errors keep kind-level static notes and advice. Checker errors carry
   the note/help pairs; lexer, parser, and loader errors carry no advice.
   Suggestions are advice and replacement text, not automated edits.
@@ -4552,14 +4997,54 @@ checkout with the running native compiler. The default output is `purr.self`.
 
 `tools/install.sh` is the one-line installer wrapper. If `PURR_BOOTSTRAP` or
 `purr` on `PATH` names an existing compiler it is used directly. Otherwise the
-wrapper compiles the checked-in C seed with `CC` and uses that seed as the
-bootstrap. It refuses to run outside a checkout, then executes
-`purr self install`. After that step every rebuild and install is performed by
-the Percy-native compiler; Go is not used.
+wrapper derives `<os>_<arch>` from `uname`, verifies the checked-in native seed
+at `bootstrap/seeds/<os>_<arch>/purr_seed` against that directory's
+`seed.toml`, and runs it: no Go and no C compiler are involved in the first
+build. When the platform directory does not match, or the seed is missing or
+fails its digest, the wrapper compiles the checked-in C seed with `CC` and uses
+that as the bootstrap; the C seed builds the compiler on another host, but the
+native backend still targets x86-64 ELF, so only Linux x86-64 produces runnable
+programs today (`PLATFORMS.md`). It refuses to run outside a checkout, then
+executes `purr self install`. After that step every rebuild and install is
+performed by the Percy-native compiler; Go is not used.
+`PERCY_NATIVE_SEED_DIR` overrides the selected platform directory.
 
-The checked-in seed is `bootstrap/purr_seed.c`, generated from `purr.pcy` by the
-Percy-written compiler and byte-identical to the Go reference's generated C.
-`bootstrap/seed.toml` is its versioned index entry:
+The native seed for Linux x86-64 is
+`bootstrap/seeds/linux_amd64/purr_seed`, a static ELF written by the native
+backend from `purr.pcy`; `bootstrap/seeds/linux_amd64/seed.toml` is its
+versioned index entry:
+
+```toml
+seed_version=1
+platform=linux/amd64
+file=purr_seed
+sha256=<64 lowercase hex digits>
+```
+
+The `bootstrap/seeds/<os>_<arch>/` layout is the seed matrix: the installer and
+`tools/update_native_seed.sh` select the directory from `uname`, and only
+`linux_amd64` is populated until the AArch64 backend exists. The ELF identity,
+machine, segment bases, page size, and header size live in
+`selfhost/native/platform.pcy`, as are the syscall numbers used by the runtime's
+heap, print, exit, file, directory, process, polling, and randomness shells.
+The native selector is a target dispatcher in
+`selfhost/native/selector.pcy`; the x86-64 architecture module
+`selfhost/native/x86_64.pcy` owns scene lowering, frame layout,
+instruction-to-sequence lowering, and the byte encoders, built on the
+architecture-neutral `selfhost/native/buffer.pcy`. The network and clock constants live in the
+std-visible `std/platform.pcy`.
+
+`TestNativeBootstrapSeedMatchesSource` regenerates the ELF with the native
+backend and fails when it drifts, `TestNativeBootstrapSeedManifest` checks the
+digest and ELF identity, and `TestInstallerUsesNativeSeedWithoutGoOrC` installs
+from a PATH that contains only basic shell utilities (no `go`, no `cc`, with
+`CC=/nonexistent`) and then builds and runs a program with the installed
+binary.
+
+The C seed remains the portable fallback. `bootstrap/purr_seed.c` is the
+generated C for `purr.pcy`, generated by the Percy-written compiler and
+byte-identical to the Go reference's generated C, and `bootstrap/seed.toml` is
+its versioned index entry:
 
 ```toml
 seed_version=1
@@ -4573,25 +5058,114 @@ sha256=<64 lowercase hex digits>
 `bootstrap/` directory. `file://` and `http://` indexes are accepted; HTTP
 indexes are fetched with `std/http.pcy` and the artifact URL is resolved
 relative to the index directory. `https://` reports that TLS is not
-implemented. An unchanged seed prints `seed up to date`.
+implemented. An unchanged seed prints `seed up to date`. Seed updates cover the
+C artifact; the native seed is regenerated locally.
 
-`tools/build_seed.sh` compiles the seed once together with the MIT C runtime and
-Boehm GC. `tools/update_seed.sh` is the shell equivalent for the installer and
-uses `sha256sum`; setting `PERCY_SEED_INDEX` makes `tools/install.sh` update the
-local seed before bootstrapping. `TestBootstrapSeedMatchesSource` fails if the
-seed drifts from the compiler source, `TestBootstrapSeedManifest` checks the
-index entry, `TestPurrPcySelfUpdate` covers local updates and bad checksums, and
-`TestBootstrapSeedBuildsToolchain` compiles and runs the seed. The seed is a
-bootstrap artifact only; no user program and no later build depends on C.
+`tools/build_seed.sh` compiles the C seed once together with the MIT C runtime
+and Boehm GC. `tools/update_seed.sh` is the shell equivalent for the installer
+and uses `sha256sum`; setting `PERCY_SEED_INDEX` makes `tools/install.sh` update
+the local C seed before bootstrapping. `TestBootstrapSeedMatchesSource` fails if
+the C seed drifts from the compiler source, `TestBootstrapSeedManifest` checks
+the index entry, `TestPurrPcySelfUpdate` covers local updates and bad checksums,
+and `TestBootstrapSeedBuildsToolchain` compiles and runs the C seed. Neither
+seed makes user programs depend on C.
 
-Regenerate the seed after changing the compiler or toolchain sources:
+Regenerate both seeds after changing the compiler or toolchain sources:
 
 ```sh
 /tmp/purr-bootstrap build selfhost/driver.pcy -o /tmp/driver-c
 /tmp/driver-c "$PWD/purr.pcy" > bootstrap/purr_seed.c
 hash=$(sha256sum bootstrap/purr_seed.c | cut -d' ' -f1)
 printf 'seed_version=1\nfile=purr_seed.c\nsha256=%s\n' "$hash" > bootstrap/seed.toml
+
+# native seed for the current platform, from the repository root
+sh tools/update_native_seed.sh
 ```
+
+A Go-free and C-free verification mode is `tools/verify.sh`. It installs the
+toolchain from the native seed (or from an existing `PURR_BOOTSTRAP`/`purr`)
+into a temporary prefix, then checks fifteen things. Every top-level fixture and
+`tests/modules` is built, run, and compared with its `.expected` file. Every
+`tests/checker/*.pcy` case, with an optional `<name>.import.pcy` second module,
+is checked by the Percy-written checker driver against its rendered `ok` line or
+diagnostic; `TestCheckerCorpusMatchesReference` checks the same cases with the
+Go reference and requires byte-identical output. Every
+`tests/parser/*.pcy` case is parsed by the Percy-written parser driver and
+compared with its canonical rendering or diagnostic expectation; the Go test
+`TestParserCorpusMatchesReference` parses the same cases with the reference and
+requires byte-identical output. Every `tests/loader/<name>/` tree is loaded by
+`selfhost/load.pcy`; absolute canonical paths are compared through a `%LOADER%`
+placeholder, and `TestLoaderCorpusMatchesReference` checks the same trees with
+the reference loader. Every `tests/codegen/*.pcy` program is emitted as a whole
+C unit by `selfhost/loadunit.pcy`, and `TestCodegenCorpusMatchesReference`
+generates the same unit with the reference loader, checker, and generator.
+Every `tests/expressions/*.pcy` program is walked by
+`selfhost/expressions.pcy` into one `expr`/`fail` line per expression node plus
+the literal pool; `TestExpressionsCorpusMatchesReference` rebuilds the expected
+lines with `referenceExpressions`, checks every line’s kind and position and
+every compared rendering, and compares the pool with the reference.
+Every `tests/loader-env/<name>/` case is copied outside the repository, its
+`env` file supplies environment overrides (with `%ROOT%` for the copy), and the
+loader resolves `PERCY_STD_ROOT`, the per-user `HOME/.local` installation, a
+non-directory root, and a missing root; `TestLoaderEnvironmentCorpusMatchesReference`
+loads the same copies with the reference loader. Every
+`tests/codegen-directives/*.txt` file is run through
+`selfhost/codegen.pcy`: the name-mangling and C-type directives are pinned
+against the reference-verified case tables, and every escape line is recomputed
+with the reference generator by
+`TestCodegenDirectiveCorpusMatchesReference`. Every
+`tests/unit-errors/*.pcy` program, with an optional `<name>.import.pcy`,
+is rejected by `selfhost/unit.pcy` with one checked-in `error Generate ...` line;
+`TestUnitErrorCorpusMatchesReference` renders the same rejection with the Go
+generator. Every `tests/functions/*.pcy` program, with an optional
+`<name>.import.pcy`, is emitted by `selfhost/functions.pcy` as its literal pool
+and function bodies;
+`TestFunctionsCorpusMatchesReference` reconstructs the same output from the
+reference generator’s pool and definitions. The corpus’s expression, call,
+cross-module call, control, and struct cases exercise the expression and call
+emitters directly. Every `tests/semantics/*.pcy` and `tests/declarations/*.pcy` case is rendered by
+`selfhost/semantics.pcy` and `selfhost/declarations.pcy`; the corresponding Go
+tests render the same cases with the reference and require byte-identical
+output. Every `tests/native/bad/*.pcy` diagnostic is checked in as a
+`%BAD%`-placeholder expectation and compared with the native lowering failure.
+Every
+`tests/native/*.pcy` program is built and run and compared with checked-in
+`<name>.expected`, optional `<name>.status`, optional `<name>.stderr`, and
+optional one-argument-per-line `<name>.args`. The `help`, `new` plus project
+`run`, `test`, `doc`, and `fmt` commands are compared with checked-in outputs
+under `tests/cli/`. Finally `purr.pcy` is rebuilt twice to check that the native
+compiler reproduces itself byte for byte. Only a POSIX shell and basic file
+utilities are needed; Go and a C compiler are not used.
+`tools/update_native_expectations.sh` regenerates the native corpus
+expectations, `tools/update_parser_expectations.sh` regenerates the parser
+cases, `tools/update_checker_expectations.sh` regenerates the checker cases,
+`tools/update_loader_expectations.sh` the loader trees,
+`tools/update_loader_env_expectations.sh` the loader-environment cases,
+`tools/update_model_expectations.sh` the model and declaration cases,
+`tools/update_codegen_expectations.sh` the codegen units,
+`tools/update_codegen_directive_expectations.sh` the directive files,
+`tools/update_unit_error_expectations.sh` the unit rejections,
+`tools/update_function_expectations.sh` the function bodies,
+`tools/update_expression_expectations.sh` the expression cases, and
+`tools/update_native_bad_expectations.sh` the native diagnostics; the Go corpus
+tests still compare every program with the C reference, every parser case with
+the reference parser, every checker case with the reference checker, the loader
+trees with the reference loader, the codegen units and function bodies with the
+reference generator, the expression lines with `referenceExpressions`, and the
+model and declaration cases with the reference model and declarations. `TestGoFreeVerificationInCleanCopy` copies just the
+shipped compiler, standard library, seeds, tools, and fixtures into a clean
+directory and runs the script with a PATH that contains no `go` and no C
+compiler; `TestNativeSeedReleaseFlow` performs the seed-driven release flow
+(install, `new`, project `run`, project `test`, and a byte-identical
+`self build`) the same way. Tests that need a shipped toolchain without
+comparing against the Go reference start from the native seed; explicit
+Go-vs-Percy parity and reference oracle tests keep the Go pipeline.
+`tools/ci.sh` makes the Go-free gate the primary acceptance path and then runs
+the Go reference suite when Go is available. `.github/workflows/verify.yml` runs
+the same two jobs: a Go-free job with a PATH restricted to shell utilities, and
+a reference job with `go vet`, `gofmt`, and `go test ./...` under Boehm GC.
+`PLATFORMS.md` records the supported matrix and the AArch64/per-platform-seed
+plan.
 
 A downloadable seed registry and the network update protocol are **deferred**.
 
@@ -5603,7 +6177,7 @@ and `++`/`--` on map entries are lowered.
 
 The Percy `purr` now uses the native path by default for `build` and `run`:
 `build_native` loads and checks the program, lowers it to a `NativeScene`,
-selects it, assembles the ELF, and writes it with `write_executable` (mode
+selects it, assembles the ELF, and writes it with `runtime_write_executable` (mode
 `0755`). No C compiler, libgc, assembler, or linker is invoked, and the C
 runtime/codegen imports are gone from `purr/build.pcy`. `--native` is still
 accepted as a no-op for compatibility. The path is validated by

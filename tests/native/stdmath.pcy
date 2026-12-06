@@ -1,0 +1,40 @@
+import "std/math.pcy";
+
+fn show_parse(string label, MathParseResult result) {
+    match (result) {
+        Ok(value) {
+            print(label, value);
+        }
+        Failed(position, message) {
+            print(label + " failed", position, message);
+        }
+    }
+}
+
+fn main() {
+    print("abs", math_abs(0), math_abs(5), math_abs(-5));
+    print("minmax", math_min(3, 7), math_max(3, 7), math_min(-1, 1), math_max(-1, 1));
+    print("gcd", math_gcd(12, 18), math_gcd(0, 0), math_gcd(0, 5), math_gcd(-12, 18), math_gcd(12, -18));
+    print("lcm", math_lcm(4, 6), math_lcm(0, 5), math_lcm(-4, 6));
+    print("pow", math_pow(2, 10), math_pow(0, 0), math_pow(5, 0), math_pow(2, -1), math_pow(-2, 3));
+    print("isqrt", math_isqrt(0), math_isqrt(1), math_isqrt(2), math_isqrt(3), math_isqrt(4), math_isqrt(15), math_isqrt(16), math_isqrt(17));
+    print("isqrt large", math_isqrt(1000000000000000000), math_isqrt(9223372036854775807));
+
+    show_parse("parse zero", math_parse_int("0"));
+    show_parse("parse positive", math_parse_int("42"));
+    show_parse("parse negative", math_parse_int("-42"));
+    show_parse("parse plus", math_parse_int("+7"));
+    show_parse("parse leading zeros", math_parse_int("007"));
+    show_parse("parse max", math_parse_int("9223372036854775807"));
+    show_parse("parse min", math_parse_int("-9223372036854775808"));
+
+    show_parse("parse empty", math_parse_int(""));
+    show_parse("parse sign", math_parse_int("+"));
+    show_parse("parse digit letter", math_parse_int("12x"));
+    show_parse("parse leading space", math_parse_int(" 1"));
+    show_parse("parse trailing space", math_parse_int("1 "));
+    show_parse("parse overflow", math_parse_int("9223372036854775808"));
+    show_parse("parse underflow", math_parse_int("-9223372036854775809"));
+
+    print("parse or", math_parse_int_or("12", -1), math_parse_int_or("x", -1), math_parse_int_or("", -1));
+}

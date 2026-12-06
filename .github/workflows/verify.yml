@@ -1,0 +1,47 @@
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go-free:
+    name: Go-free acceptance (Linux x86-64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restrict the environment to shell utilities
+        run: |
+          mkdir -p "$RUNNER_TEMP/gofree-bin"
+          for tool in sh uname sed sha256sum cut cp chmod dirname mkdir rm cmp cat; do
+            ln -s "$(command -v "$tool")" "$RUNNER_TEMP/gofree-bin/$tool"
+          done
+      - name: Verify the shipped toolchain
+        env:
+          PATH: ${{ runner.temp }}/gofree-bin
+          CC: /nonexistent
+          PURR_BOOTSTRAP: /nonexistent-bootstrap
+        run: sh tools/verify.sh
+
+  reference:
+    name: Go reference suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install Boehm GC
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgc-dev
+      - name: go vet
+        run: go vet ./...
+      - name: gofmt
+        run: test -z "$(gofmt -l .)"
+      - name: go test
+        run: go test ./... -count=1 -timeout 60m

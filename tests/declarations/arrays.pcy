@@ -1,0 +1,15 @@
+fn main() {
+    int[] values = new int[3];
+    values[0] = 1;
+    values[0] += 2;
+    values[0]++;
+    int total = length(values);
+    int[][] grid = new int[][2];
+    grid[0] = new int[1];
+    int[] literal = new int[] { 1, 2, 3 };
+    int[] slice = literal[0..2];
+    int appended = push(values, 4);
+    for (int value in values) {
+        print(value);
+    }
+}

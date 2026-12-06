@@ -1,0 +1,14 @@
+fn main() {
+    int n = 0;
+    while (n < 3) {
+        n++;
+    }
+    if (n == 3) {
+        n += 1;
+    } else {
+        n -= 1;
+    }
+    for (int i = 0; i < 2; i++) {
+        continue;
+    }
+}

@@ -1,0 +1,617 @@
+// std/json.pcy - JSON values, encoding, and result-union decoding.
+//
+// This module is part of the standard library and is licensed MIT, because it
+// is compiled into user programs. Numbers are signed 64-bit integers; leaves,
+// booleans, strings, arrays, objects, and null are represented by JsonValue.
+// Object members are ordered arrays, so encoding is deterministic. Decoding
+// reports the first error with its one-based line and column and rejects
+// fractional/exponent numbers and unicode surrogate escapes.
+
+import "string.pcy";
+// JsonValue is one JSON value. Arrays and objects hold their members in order.
+public union JsonValue {
+    Null Bool {
+        bool value;
+    }
+    Number {
+        int value;
+    }
+    Text {
+        string value;
+    }
+    Array {
+        JsonValue[] items;
+    }
+    Object {
+        string[] keys;
+        JsonValue[] values;
+    }
+}
+
+// JsonParseResult is the decoding result.
+public union JsonParseResult {
+    Ok {
+        JsonValue value;
+    }
+    Failed {
+        int line;
+        int column;
+        string message;
+    }
+}
+
+// JsonText is an internal string-decoding result.
+union JsonText {
+    Ok {
+        string value;
+    }
+    Failed {
+        int line;
+        int column;
+        string message;
+    }
+}
+
+// JsonNumber is an internal number-decoding result.
+union JsonNumber {
+    Ok {
+        int value;
+    }
+    Failed {
+        int line;
+        int column;
+        string message;
+    }
+}
+
+// JsonParser carries the input and the current position through recursion.
+struct JsonParser {
+    string text;
+    int size;
+    int index;
+    int line;
+    int column;
+    int depth;
+}
+
+fn json_failure(JsonParser parser, string message) -> JsonParseResult {
+    return JsonParseResult.Failed {
+        line = parser.line,
+        column = parser.column,
+        message = message
+    };
+}
+
+fn json_text_failure(JsonParser parser, string message) -> JsonText {
+    return JsonText.Failed {
+        line = parser.line,
+        column = parser.column,
+        message = message
+    };
+}
+
+fn json_number_failure(JsonParser parser, string message) -> JsonNumber {
+    return JsonNumber.Failed {
+        line = parser.line,
+        column = parser.column,
+        message = message
+    };
+}
+
+fn json_char(int value) -> string {
+    return bytes_to_string(new byte[] {
+        byte_from_int(value)
+    });
+}
+
+// json_advance consumes one byte and keeps the line and column current.
+fn json_advance(JsonParser parser) {
+    if (parser.index >= parser.size) {
+        return;
+    }
+    if (parser.text[parser.index] == 10) {
+        parser.line++;
+        parser.column = 1;
+    } else {
+        parser.column++;
+    }
+    parser.index++;
+}
+
+fn json_skip_whitespace(JsonParser parser) {
+    while (parser.index < parser.size) {
+        int character = parser.text[parser.index];
+        if (character == 32 || character == 9 || character == 10 || character == 13) {
+            json_advance(parser);
+        } else {
+            break;
+        }
+    }
+}
+
+fn json_hex_value(int character) -> int {
+    if (character >= 48 && character <= 57) {
+        return character - 48;
+    }
+    if (character >= 97 && character <= 102) {
+        return character - 87;
+    }
+    if (character >= 65 && character <= 70) {
+        return character - 55;
+    }
+    return-1;
+}
+
+// json_encode_control renders one control byte as an escape.
+fn json_encode_control(int character) -> string {
+    if (character == 8) {
+        return "\\b";
+    }
+    if (character == 9) {
+        return "\\t";
+    }
+    if (character == 10) {
+        return "\\n";
+    }
+    if (character == 12) {
+        return "\\f";
+    }
+    if (character == 13) {
+        return "\\r";
+    }
+    string digits = "0123456789abcdef";
+    return "\\u00" + substring(digits, character / 16, character / 16 + 1) + substring(digits, character % 16, character % 16 + 1);
+}
+
+fn json_encode_text(string text) -> string {
+    string result = "\"";
+    int index = 0;
+    while (index < length(text)) {
+        int character = text[index];
+        if (character == 34) {
+            result += "\\\"";
+        } else if (character == 92) {
+            result += "\\\\";
+        } else if (character < 32) {
+            result += json_encode_control(character);
+        } else {
+            result += substring(text, index, index + 1);
+        }
+        index++;
+    }
+    return result + "\"";
+}
+
+// json_encode renders one value. Numbers are decimal integers, object members
+// keep their array order, and strings escape quotes, backslashes, and control
+// bytes.
+public fn json_encode(JsonValue value) -> string {
+    match (value) {
+        Null {
+            return "null";
+        }
+        Bool(flag) {
+            if (flag) {
+                return "true";
+            }
+            return "false";
+        }
+        Number(number) {
+            return int_to_string(number);
+        }
+        Text(text) {
+            return json_encode_text(text);
+        }
+        Array(items) {
+            string result = "[";
+            int index = 0;
+            while (index < length(items)) {
+                if (index > 0) {
+                    result += ",";
+                }
+                result += json_encode(items[index]);
+                index++;
+            }
+            return result + "]";
+        }
+        Object(keys, members) {
+            string result = "{";
+            int index = 0;
+            while (index < length(members)) {
+                if (index > 0) {
+                    result += ",";
+                }
+                result += json_encode_text(keys[index]) + ":" + json_encode(members[index]);
+                index++;
+            }
+            return result + "}";
+        }
+    }
+}
+
+// json_parse_string consumes one quoted string starting at the current quote.
+fn json_parse_string(JsonParser parser) -> JsonText {
+    json_advance(parser);
+    string value = "";
+    while (parser.index < parser.size) {
+        int character = parser.text[parser.index];
+        if (character == 34) {
+            json_advance(parser);
+            return JsonText.Ok {
+                value = value
+            };
+        }
+        if (character < 32) {
+            return json_text_failure(parser, "control character in string");
+        }
+        if (character != 92) {
+            value += substring(parser.text, parser.index, parser.index + 1);
+            json_advance(parser);
+            continue;
+        }
+        json_advance(parser);
+        if (parser.index >= parser.size) {
+            return json_text_failure(parser, "unterminated escape sequence");
+        }
+        int escape = parser.text[parser.index];
+        json_advance(parser);
+        if (escape == 34) {
+            value += "\"";
+        } else if (escape == 92) {
+            value += "\\";
+        } else if (escape == 47) {
+            value += "/";
+        } else if (escape == 98) {
+            value += json_char(8);
+        } else if (escape == 102) {
+            value += json_char(12);
+        } else if (escape == 110) {
+            value += "\n";
+        } else if (escape == 114) {
+            value += json_char(13);
+        } else if (escape == 116) {
+            value += "\t";
+        } else if (escape == 117) {
+            int code = 0;
+            int digit = 0;
+            while (digit < 4) {
+                if (parser.index >= parser.size) {
+                    return json_text_failure(parser, "unterminated unicode escape");
+                }
+                int nibble = json_hex_value(parser.text[parser.index]);
+                if (nibble < 0) {
+                    return json_text_failure(parser, "invalid unicode escape");
+                }
+                code = code * 16 + nibble;
+                json_advance(parser);
+                digit++;
+            }
+            if (code >= 55296 && code <= 57343) {
+                return json_text_failure(parser, "unicode surrogate escapes are not supported");
+            }
+            if (code < 128) {
+                value += json_char(code);
+            } else if (code < 2048) {
+                value += bytes_to_string(new byte[] {
+                    byte_from_int(192 + code / 64), byte_from_int(128 + code % 64)
+                });
+            } else {
+                value += bytes_to_string(new byte[] {
+                    byte_from_int(224 + code / 4096), byte_from_int(128 +(code / 64) % 64), byte_from_int(128 + code % 64)
+                });
+            }
+        } else {
+            return json_text_failure(parser, "invalid escape sequence");
+        }
+    }
+    return json_text_failure(parser, "unterminated string");
+}
+
+// json_parse_number consumes one signed integer literal.
+fn json_parse_number(JsonParser parser) -> JsonNumber {
+    bool negative = false;
+    if (parser.text[parser.index] == 45) {
+        negative = true;
+        json_advance(parser);
+    }
+    if (parser.index >= parser.size) {
+        return json_number_failure(parser, "expected a digit after the sign");
+    }
+    if (parser.text[parser.index] == 48) {
+        json_advance(parser);
+        if (parser.index < parser.size) {
+            int next = parser.text[parser.index];
+            if (next >= 48 && next <= 57) {
+                return json_number_failure(parser, "number has a leading zero");
+            }
+        }
+    } else {
+        int digits = 0;
+        while (parser.index < parser.size) {
+            int character = parser.text[parser.index];
+            if (character < 48 || character > 57) {
+                break;
+            }
+            digits++;
+            json_advance(parser);
+        }
+        if (digits == 0) {
+            return json_number_failure(parser, "expected a digit");
+        }
+    }
+    int value = 0;
+    int start = parser.index;
+    while (start > 0) {
+        start--;
+        int character = parser.text[start];
+        if (character < 48 || character > 57) {
+            start++;
+            break;
+        }
+    }
+    int position = start;
+    while (position < parser.index) {
+        int character = parser.text[position];
+        if (character < 48 || character > 57) {
+            break;
+        }
+        int digit = character - 48;
+        if (value >(9223372036854775807 - digit) / 10) {
+            return json_number_failure(parser, "number out of range");
+        }
+        value = value * 10 + digit;
+        position++;
+    }
+    if (negative) {
+        value = -value;
+    }
+    if (parser.index < parser.size) {
+        int next = parser.text[parser.index];
+        if (next == 46 || next == 101 || next == 69) {
+            return json_number_failure(parser, "fractional and exponent numbers are not supported yet");
+        }
+    }
+    return JsonNumber.Ok {
+        value = value
+    };
+}
+
+fn json_parse_array(JsonParser parser) -> JsonParseResult {
+    json_advance(parser);
+    JsonValue[] items = new JsonValue[0];
+    json_skip_whitespace(parser);
+    if (parser.index < parser.size && parser.text[parser.index] == 93) {
+        json_advance(parser);
+        return JsonParseResult.Ok {
+            value = JsonValue.Array {
+                items = items
+            }
+        };
+    }
+    while (true) {
+        match (json_parse_value(parser)) {
+            Failed(line, column, message) {
+                return JsonParseResult.Failed {
+                    line = line,
+                    column = column,
+                    message = message
+                };
+            }
+            Ok(item) {
+                push(items, item);
+            }
+        }
+        json_skip_whitespace(parser);
+        if (parser.index >= parser.size) {
+            return json_failure(parser, "unterminated array");
+        }
+        int separator = parser.text[parser.index];
+        json_advance(parser);
+        if (separator == 93) {
+            return JsonParseResult.Ok {
+                value = JsonValue.Array {
+                    items = items
+                }
+            };
+        }
+        if (separator != 44) {
+            return json_failure(parser, "expected ',' or ']' in an array");
+        }
+        json_skip_whitespace(parser);
+    }
+    return json_failure(parser, "unterminated array");
+}
+
+fn json_parse_object(JsonParser parser) -> JsonParseResult {
+    json_advance(parser);
+    string[] keys = new string[0];
+    JsonValue[] values = new JsonValue[0];
+    json_skip_whitespace(parser);
+    if (parser.index < parser.size && parser.text[parser.index] == 125) {
+        json_advance(parser);
+        return JsonParseResult.Ok {
+            value = JsonValue.Object {
+                keys = keys,
+                values = values
+            }
+        };
+    }
+    while (true) {
+        json_skip_whitespace(parser);
+        if (parser.index >= parser.size || parser.text[parser.index] != 34) {
+            return json_failure(parser, "expected a string object key");
+        }
+        JsonText key = json_parse_string(parser);
+        match (key) {
+            Failed(line, column, message) {
+                return JsonParseResult.Failed {
+                    line = line,
+                    column = column,
+                    message = message
+                };
+            }
+            Ok(text) {
+                push(keys, text);
+            }
+        }
+        json_skip_whitespace(parser);
+        if (parser.index >= parser.size || parser.text[parser.index] != 58) {
+            return json_failure(parser, "expected ':' after an object key");
+        }
+        json_advance(parser);
+        match (json_parse_value(parser)) {
+            Failed(line, column, message) {
+                return JsonParseResult.Failed {
+                    line = line,
+                    column = column,
+                    message = message
+                };
+            }
+            Ok(value) {
+                push(values, value);
+            }
+        }
+        json_skip_whitespace(parser);
+        if (parser.index >= parser.size) {
+            return json_failure(parser, "unterminated object");
+        }
+        int separator = parser.text[parser.index];
+        json_advance(parser);
+        if (separator == 125) {
+            return JsonParseResult.Ok {
+                value = JsonValue.Object {
+                    keys = keys,
+                    values = values
+                }
+            };
+        }
+        if (separator != 44) {
+            return json_failure(parser, "expected ',' or '}' in an object");
+        }
+    }
+    return json_failure(parser, "unterminated object");
+}
+
+fn json_parse_value(JsonParser parser) -> JsonParseResult {
+    json_skip_whitespace(parser);
+    if (parser.index >= parser.size) {
+        return json_failure(parser, "expected a value, found end of input");
+    }
+    if (parser.depth >= 128) {
+        return json_failure(parser, "nesting is too deep");
+    }
+    int character = parser.text[parser.index];
+    if (character == 123) {
+        parser.depth++;
+        JsonParseResult result = json_parse_object(parser);
+        parser.depth--;
+        return result;
+    }
+    if (character == 91) {
+        parser.depth++;
+        JsonParseResult result = json_parse_array(parser);
+        parser.depth--;
+        return result;
+    }
+    if (character == 34) {
+        match (json_parse_string(parser)) {
+            Ok(text) {
+                return JsonParseResult.Ok {
+                    value = JsonValue.Text {
+                        value = text
+                    }
+                };
+            }
+            Failed(line, column, message) {
+                return JsonParseResult.Failed {
+                    line = line,
+                    column = column,
+                    message = message
+                };
+            }
+        }
+    }
+    if (character == 45 ||(character >= 48 && character <= 57)) {
+        match (json_parse_number(parser)) {
+            Ok(number) {
+                return JsonParseResult.Ok {
+                    value = JsonValue.Number {
+                        value = number
+                    }
+                };
+            }
+            Failed(line, column, message) {
+                return JsonParseResult.Failed {
+                    line = line,
+                    column = column,
+                    message = message
+                };
+            }
+        }
+    }
+    if (character == 116) {
+        if (parser.index + 4 <= parser.size && substring(parser.text, parser.index, parser.index + 4) == "true") {
+            parser.index += 4;
+            parser.column += 4;
+            return JsonParseResult.Ok {
+                value = JsonValue.Bool {
+                    value = true
+                }
+            };
+        }
+        return json_failure(parser, "invalid literal");
+    }
+    if (character == 102) {
+        if (parser.index + 5 <= parser.size && substring(parser.text, parser.index, parser.index + 5) == "false") {
+            parser.index += 5;
+            parser.column += 5;
+            return JsonParseResult.Ok {
+                value = JsonValue.Bool {
+                    value = false
+                }
+            };
+        }
+        return json_failure(parser, "invalid literal");
+    }
+    if (character == 110) {
+        if (parser.index + 4 <= parser.size && substring(parser.text, parser.index, parser.index + 4) == "null") {
+            parser.index += 4;
+            parser.column += 4;
+            return JsonParseResult.Ok {
+                value = JsonValue.Null
+            };
+        }
+        return json_failure(parser, "invalid literal");
+    }
+    return json_failure(parser, "expected a value");
+}
+
+// json_decode parses one JSON value and rejects trailing non-whitespace text.
+public fn json_decode(string text) -> JsonParseResult {
+    JsonParser parser = JsonParser {
+        text = text,
+        size = length(text),
+        index = 0,
+        line = 1,
+        column = 1,
+        depth = 0
+    };
+    match (json_parse_value(parser)) {
+        Failed(line, column, message) {
+            return JsonParseResult.Failed {
+                line = line,
+                column = column,
+                message = message
+            };
+        }
+        Ok(value) {
+            json_skip_whitespace(parser);
+            if (parser.index < parser.size) {
+                return json_failure(parser, "trailing characters after the value");
+            }
+            return JsonParseResult.Ok {
+                value = value
+            };
+        }
+    }
+}

@@ -1,0 +1,5 @@
+ok 4
+module 0 %LOADER%/diamond/main.pcy
+module 1 %LOADER%/diamond/a.pcy
+module 2 %LOADER%/diamond/shared.pcy
+module 3 %LOADER%/diamond/b.pcy

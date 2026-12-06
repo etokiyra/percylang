@@ -1,0 +1,1 @@
+error Check TypeMismatch input.txt 2 17 initializer for variable "value": expected int, found string

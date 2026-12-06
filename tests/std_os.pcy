@@ -1,0 +1,103 @@
+import "std/os.pcy";
+import "std/fs.pcy";
+import "std/io.pcy";
+import "std/path.pcy";
+import "std/string.pcy";
+
+fn show_environment(OsEnvironment result) {
+    match (result) {
+        Set(value) {
+            print("env set", "[" + value + "]");
+        }
+        Unset {
+            print("env unset");
+        }
+    }
+}
+
+fn show_run(OsRun result) {
+    match (result) {
+        Ok(status) {
+            print("run", status);
+        }
+        Failed(message) {
+            print("run failed");
+        }
+    }
+}
+
+fn show_capture(OsCapture result) {
+    match (result) {
+        Ok(status, out, err) {
+            print("capture", status, "[" + out + "]", "[" + err + "]");
+        }
+        Failed(message) {
+            print("capture failed");
+        }
+    }
+}
+
+fn show_temp(OsTempDirectory result) {
+    match (result) {
+        Ok(path) {
+            print("temp ok");
+        }
+        Failed(message) {
+            print("temp failed");
+        }
+    }
+}
+
+fn main() {
+    show_environment(os_env(""));
+    show_environment(os_env("A=B"));
+    show_environment(os_env("PERCY_OS_FIXTURE_UNSET"));
+    print("env fallback", os_env_or("PERCY_OS_FIXTURE_UNSET", "fallback"));
+
+    show_run(os_run("/bin/sh", new string[] {
+        "-c", "exit 0"
+    }));
+    show_run(os_run("/bin/sh", new string[] {
+        "-c", "exit 7"
+    }));
+    show_run(os_run("/percy-os-missing-program", new string[0]));
+    show_capture(os_run_capture("/bin/sh", new string[] {
+        "-c", "printf abc; printf xyz 1>&2; exit 3"
+    }));
+    show_capture(os_run_capture("/bin/sh", new string[] {
+        "-c", "printf ''"
+    }));
+    print("succeeded", os_succeeded(0), os_succeeded(7));
+
+    match (os_temp_directory("percyos")) {
+        Ok(path) {
+            print("temp absolute", path_is_absolute(path));
+            print("temp prefix", starts_with(path_base(path), "percyos"));
+            match (write_text(path_join(path, "note.txt"), "x")) {
+                Ok(done) {
+                    print("temp write", done);
+                }
+                Failed(message) {
+                    print("temp write failed");
+                }
+            }
+            match (fs_remove_tree(path)) {
+                Ok(done) {
+                    print("temp remove", done);
+                }
+                Failed(message) {
+                    print("temp remove failed");
+                }
+            }
+            print("temp exists", exists(path));
+        }
+        Failed(message) {
+            print("temp failed");
+        }
+    }
+
+    show_temp(os_temp_directory(""));
+    show_temp(os_temp_directory(".."));
+    show_temp(os_temp_directory("bad prefix"));
+    show_temp(os_temp_directory("bad/slash"));
+}

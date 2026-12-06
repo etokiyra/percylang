@@ -1,0 +1,7 @@
+made
+3
+a.txt
+one.txt
+two.txt
+absent fail open pcy_list_absent: no such file or directory
+file fail open pcy_list_file: not a directory

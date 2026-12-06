@@ -1,0 +1,25 @@
+ok modules 2 types 1 functions 1 bodies 1
+0 module 0 input.txt
+0 visible-type Color Color@0
+0 visible-function main void()
+0 decl-enum 1 1 Color Color@0 -
+0 decl-fn 7 1 main - void():-
+0 typeref 8 5 Color@0 - -
+0 member 8 19 Color@0 - Green#1
+0 ident 8 19 - - -
+0 typeref 9 5 bool - -
+0 binary 9 17 bool - -
+0 ident 9 17 Color@0 color@8:5:variable:Color@0 -
+0 member 9 26 Color@0 - Green#1
+0 ident 9 26 - - -
+0 ident 10 12 Color@0 color@8:5:variable:Color@0 -
+0 call 12 13 void - -
+0 ident 12 13 - print@12:13:function:void:void():Print -
+0 string 12 19 string - -
+0 call 15 13 void - -
+0 ident 15 13 - print@15:13:function:void:void():Print -
+0 string 15 19 string - -
+0 call 18 13 void - -
+0 ident 18 13 - print@18:13:function:void:void():Print -
+0 string 18 19 string - -
+1 module 1 input2.txt

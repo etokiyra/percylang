@@ -1,0 +1,1 @@
+error Check UndefinedName input.txt 7 12 struct Point has no field "z"

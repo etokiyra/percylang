@@ -1,0 +1,35 @@
+program
+  fn 1 1 default main
+    ret-none
+    block 1 11
+      var 2 5 values
+        type-array 2 5
+          type-name 2 5 int
+        present
+          new-array 2 20
+            type-name 2 24 int
+            int 2 28 3
+      expr-stmt 3 5
+        assign 3 5 3 15 =
+          index 3 5 3 11
+            ident 3 5 values
+            int 3 12 0
+          int 3 17 1
+      var 4 5 copy
+        type-array 4 5
+          type-name 4 5 int
+        present
+          call 4 24 4 24
+            ident 4 24 $array_slice
+            ident 4 18 values
+            int 4 25 0
+            int 4 28 2
+      var 5 5 literal
+        type-array 5 5
+          type-name 5 5 int
+        present
+          array-literal 5 21
+            type-name 5 25 int
+            int 5 33 1
+            int 5 36 2
+            int 5 39 3

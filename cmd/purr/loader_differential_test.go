@@ -926,5 +926,75 @@ func TestPercyLoaderStandardIoFullPipeline(t *testing.T) {
 
 func TestPercyLoaderStandardMapFullPipeline(t *testing.T) {
 	t.Parallel()
-	runStandardLibraryPipeline(t, "std_map", 2)
+	runStandardLibraryPipeline(t, "std_map", 3)
+}
+
+func TestPercyLoaderStandardPathFullPipeline(t *testing.T) {
+	t.Parallel()
+	runStandardLibraryPipeline(t, "std_path", 2)
+}
+
+func TestPercyLoaderStandardSortFullPipeline(t *testing.T) {
+	t.Parallel()
+	runStandardLibraryPipeline(t, "std_sort", 3)
+}
+
+func TestPercyLoaderStandardFsFullPipeline(t *testing.T) {
+	t.Parallel()
+	runStandardLibraryPipeline(t, "std_fs", 5)
+}
+
+func TestPercyLoaderStandardOsFullPipeline(t *testing.T) {
+	t.Parallel()
+	runStandardLibraryPipeline(t, "std_os", 6)
+}
+
+func TestPercyLoaderStandardBytesFullPipeline(t *testing.T) {
+	t.Parallel()
+	runStandardLibraryPipeline(t, "std_bytes", 2)
+}
+
+func TestPercyLoaderStandardEncodingFullPipeline(t *testing.T) {
+	t.Parallel()
+	runStandardLibraryPipeline(t, "std_encoding", 3)
+}
+
+func TestPercyLoaderStandardCsvFullPipeline(t *testing.T) {
+	t.Parallel()
+	runStandardLibraryPipeline(t, "std_csv", 3)
+}
+
+func TestPercyLoaderStandardJsonFullPipeline(t *testing.T) {
+	t.Parallel()
+	runStandardLibraryPipeline(t, "std_json", 3)
+}
+
+func TestPercyLoaderStandardTimeFullPipeline(t *testing.T) {
+	t.Parallel()
+	runStandardLibraryPipeline(t, "std_time", 5)
+}
+
+func TestPercyLoaderStandardMathFullPipeline(t *testing.T) {
+	t.Parallel()
+	runStandardLibraryPipeline(t, "std_math", 2)
+}
+
+func TestPercyLoaderStandardTextFullPipeline(t *testing.T) {
+	t.Parallel()
+	runStandardLibraryPipeline(t, "std_text", 3)
+}
+
+func TestPercyLoaderStandardRandFullPipeline(t *testing.T) {
+	t.Parallel()
+	runStandardLibraryPipeline(t, "std_rand", 4)
+}
+
+func TestPercyLoaderStandardFormatFullPipeline(t *testing.T) {
+	t.Parallel()
+	runStandardLibraryPipeline(t, "std_format", 3)
+}
+
+func TestPercyLoaderStandardSetFullPipeline(t *testing.T) {
+	t.Parallel()
+	runStandardLibraryPipeline(t, "std_set", 3)
 }

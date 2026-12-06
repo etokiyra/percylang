@@ -1,0 +1,14 @@
+ctype int int64_t
+ctype float double
+ctype bool bool
+ctype string const pcy_string *
+ctype void void
+ctype array pcy_array *
+ctype map pcy_map *
+ctype-enum 0 Color pcy_e_Color
+ctype-struct 0 Point pcy_s_Point *
+ctype-union 0 Value pcy_s_Value *
+ctype-enum 1 Color pcy_e_1_Color
+ctype-struct 1 Point pcy_s_1_Point *
+ctype-union 1 Value pcy_s_1_Value *
+ctype-none failed unsupported type "<invalid>"

@@ -1,0 +1,135 @@
+// std/rand.pcy - a deterministic pseudo-random generator.
+//
+// This module is part of the standard library and is licensed MIT, because it
+// is compiled into user programs. The generator is SplitMix64: a 64-bit state
+// advanced by a fixed odd increment and mixed with two multiply/xor/shift
+// rounds. It is not cryptographic, but it is fast, has a documented
+// reproducible sequence, and behaves identically in the C and native
+// pipelines. Seeded with the same value, every helper produces the same
+// numbers on every run and every platform.
+//
+// Percy has no unsigned type, so the 64-bit operations use the language's
+// defined two's-complement wraparound. A logical right shift is emulated with
+// `rand_lsr`, because the language's `>>` copies the sign bit.
+
+import "array.pcy";
+import "string.pcy";
+// RandState is one generator state. Structs are references, so passing a state
+// to a helper advances it in place; copy the struct value for an independent
+// stream only through rand_seed.
+public struct RandState {
+    int state;
+}
+
+// RandInt is the bounded generation result. Ok carries the value; Failed
+// reports an invalid bound or an empty range.
+public union RandInt {
+    Ok {
+        int value;
+    }
+    Failed {
+        string message;
+    }
+}
+
+fn rand_gamma() -> int {
+    return 0x9E3779B97F4A7C15;
+}
+
+// rand_lsr shifts value right by count bits, filling the high bits with zeros.
+// A non-positive count returns value unchanged; a count of 64 or more yields 0.
+fn rand_lsr(int value, int count) -> int {
+    if (count <= 0) {
+        return value;
+    }
+    if (count >= 64) {
+        return 0;
+    }
+    int mask =(1 <<(64 - count)) - 1;
+    return(value >> count) & mask;
+}
+
+// rand_seed creates a generator state from a seed. Every seed is valid.
+public fn rand_seed(int seed) -> RandState {
+    return RandState {
+        state = seed
+    };
+}
+
+// rand_next advances the state and returns the next 64-bit value.
+public fn rand_next(RandState state) -> int {
+    state.state = state.state + rand_gamma();
+    int value = state.state;
+    value =(value ^ rand_lsr(value, 30)) * 0xBF58476D1CE4E5B9;
+    value =(value ^ rand_lsr(value, 27)) * 0x94D049BB133111EB;
+    return value ^ rand_lsr(value, 31);
+}
+
+// rand_offset returns a uniform value in 0..bound-1 by rejection sampling over
+// the generator's high 63 bits, so modulo bias cannot occur. The caller must
+// pass a positive bound.
+fn rand_offset(RandState state, int bound) -> int {
+    int threshold =(9223372036854775807 % bound + 1) % bound;
+    if (threshold == 0) {
+        return rand_lsr(rand_next(state), 1) % bound;
+    }
+    int limit = 9223372036854775807 - threshold + 1;
+    int candidate = rand_lsr(rand_next(state), 1);
+    while (candidate >= limit) {
+        candidate = rand_lsr(rand_next(state), 1);
+    }
+    return candidate % bound;
+}
+
+// rand_below returns a uniform value in 0..bound-1. A non-positive bound is a
+// deterministic failure.
+public fn rand_below(RandState state, int bound) -> RandInt {
+    if (bound <= 0) {
+        return RandInt.Failed {
+            message = "random bound must be positive, found " + int_to_string(bound)
+        };
+    }
+    return RandInt.Ok {
+        value = rand_offset(state, bound)
+    };
+}
+
+// rand_between returns a uniform value in low..high inclusive. The range must
+// hold at most 9223372036854775807 values, so `high - low + 1` cannot wrap.
+public fn rand_between(RandState state, int low, int high) -> RandInt {
+    if (high < low) {
+        return RandInt.Failed {
+            message = "empty random range: " + int_to_string(low) + " exceeds " + int_to_string(high)
+        };
+    }
+    int width = high - low + 1;
+    if (width <= 0) {
+        return RandInt.Failed {
+            message = "random range is too large"
+        };
+    }
+    return RandInt.Ok {
+        value = low + rand_offset(state, width)
+    };
+}
+
+// rand_bool returns a fair coin flip.
+public fn rand_bool(RandState state) -> bool {
+    return(rand_next(state) & 1) == 1;
+}
+
+// rand_shuffle_int returns a fresh copy of values in a uniformly random order,
+// leaving the input unchanged. Fisher-Yates walks from the end, drawing each
+// swap index from the generator.
+public fn rand_shuffle_int(int[] values, RandState state) -> int[] {
+    int[] result = copy_int(values);
+    int index = length(result);
+    while (index > 1) {
+        int other = rand_offset(state, index);
+        int held = result[index - 1];
+        result[index - 1] = result[other];
+        result[other] = held;
+        index--;
+    }
+    return result;
+}

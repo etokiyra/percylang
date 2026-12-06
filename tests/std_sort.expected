@@ -1,0 +1,11 @@
+empty int: 
+single int: 42
+ordered int: -5 0 2 2 9
+reversed int: -8 -3 0 1 4 9
+duplicates int: -1 -1 -1 0 0 3 3 7
+sorted copy: 1 2 3 4
+original intact: 4 1 3 2
+empty string: 
+words: [][][A][a][a][aa][ab][abc][abcd][b]
+prefix copy: [ab][abc][abcd]
+prefix original: [abcd][abc][ab]

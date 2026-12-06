@@ -1,0 +1,114 @@
+// std/set.pcy - string sets over the built-in map representation.
+//
+// This module is part of the standard library and is licensed MIT, because it
+// is compiled into user programs. A set is a `map[string]bool` whose keys are
+// the members and whose values are always true, so membership checks and
+// insertion reuse the runtime's hash index without a second structure. The
+// helpers mutate only the set they are given; union, intersection, difference,
+// and copy always return a fresh map, so results never alias their inputs.
+//
+// Iteration order is deliberately unspecified. `set_sorted_values` provides a
+// stable bytewise order through std/sort for display and comparison.
+
+import "sort.pcy";
+// set_add inserts value and reports whether it was absent.
+public fn set_add(map[string]bool set, string value) -> bool {
+    if (has(set, value)) {
+        return false;
+    }
+    set[value] = true;
+    return true;
+}
+
+// set_remove deletes value and reports whether it was present.
+public fn set_remove(map[string]bool set, string value) -> bool {
+    return remove(set, value);
+}
+
+// set_contains reports whether value is a member.
+public fn set_contains(map[string]bool set, string value) -> bool {
+    return has(set, value);
+}
+
+// set_size returns the number of members.
+public fn set_size(map[string]bool set) -> int {
+    return length(set);
+}
+
+// set_is_empty reports whether the set has no members.
+public fn set_is_empty(map[string]bool set) -> bool {
+    return length(set) == 0;
+}
+
+// set_values returns the members in unspecified order.
+public fn set_values(map[string]bool set) -> string[] {
+    string[] result = new string[0];
+    for (string member in set) {
+        push(result, member);
+    }
+    return result;
+}
+
+// set_sorted_values returns the members sorted bytewise ascending.
+public fn set_sorted_values(map[string]bool set) -> string[] {
+    return sorted_string(set_values(set));
+}
+
+// set_copy returns a fresh set with the same members.
+public fn set_copy(map[string]bool set) -> map[string]bool {
+    map[string]bool result = new map[string]bool;
+    for (string member in set) {
+        result[member] = true;
+    }
+    return result;
+}
+
+// set_union returns a fresh set with every member of either input.
+public fn set_union(map[string]bool left, map[string]bool right) -> map[string]bool {
+    map[string]bool result = set_copy(left);
+    for (string member in right) {
+        result[member] = true;
+    }
+    return result;
+}
+
+// set_intersection returns a fresh set with the members present in both inputs.
+public fn set_intersection(map[string]bool left, map[string]bool right) -> map[string]bool {
+    map[string]bool result = new map[string]bool;
+    for (string member in left) {
+        if (has(right, member)) {
+            result[member] = true;
+        }
+    }
+    return result;
+}
+
+// set_difference returns a fresh set with the members of left that are not in
+// right.
+public fn set_difference(map[string]bool left, map[string]bool right) -> map[string]bool {
+    map[string]bool result = new map[string]bool;
+    for (string member in left) {
+        if (!has(right, member)) {
+            result[member] = true;
+        }
+    }
+    return result;
+}
+
+// set_is_subset reports whether every member of left is also in right.
+public fn set_is_subset(map[string]bool left, map[string]bool right) -> bool {
+    for (string member in left) {
+        if (!has(right, member)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// set_equal reports whether both sets have exactly the same members.
+public fn set_equal(map[string]bool left, map[string]bool right) -> bool {
+    if (length(left) != length(right)) {
+        return false;
+    }
+    return set_is_subset(left, right);
+}

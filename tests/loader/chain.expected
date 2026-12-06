@@ -1,0 +1,4 @@
+ok 3
+module 0 %LOADER%/chain/main.pcy
+module 1 %LOADER%/chain/a.pcy
+module 2 %LOADER%/chain/b.pcy

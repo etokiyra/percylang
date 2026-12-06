@@ -1,0 +1,11 @@
+=== literal pool ===
+static const pcy_string pcy_literal_1 = { 6, "second" };
+static const pcy_string pcy_literal_2 = { 5, "first" };
+static const pcy_string pcy_literal_3 = { 5, "third" };
+
+=== functions ===
+void pcy_fn_main(void) {
+    (pcy_rt_print_string((&pcy_literal_1)), pcy_rt_print_space(), pcy_rt_print_string((&pcy_literal_2)), pcy_rt_print_space(), pcy_rt_print_string((&pcy_literal_1)), pcy_rt_print_newline());
+    (pcy_rt_print_string((&pcy_literal_3)), pcy_rt_print_space(), pcy_rt_print_string((&pcy_literal_2)), pcy_rt_print_newline());
+}
+

@@ -1,0 +1,13 @@
+fn twice(int value) -> int {
+    return value * 2;
+}
+
+fn add(int left, int right) -> int {
+    return left + right;
+}
+
+fn main() {
+    int a = twice(2);
+    int b = add(twice(1), add(2, 3));
+    print(a, b, twice(add(a, b)));
+}

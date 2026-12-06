@@ -1,0 +1,23 @@
+ok modules 2 types 1 functions 2 bodies 2
+0 module 0 input.txt
+0 visible-function main void()
+0 decl-import 1 1 - - -
+0 decl-fn 3 1 main - void():-
+0 typeref 4 5 Point@1 - -
+0 struct-literal 4 15 Point@1 - -
+0 typeref 4 15 Point@1 - -
+0 int 4 27 int - -
+0 call 5 5 void - -
+0 ident 5 5 - print@5:5:function:void:void():Print -
+0 member 5 11 int - -
+0 ident 5 11 Point@1 p@4:5:variable:Point@1 -
+0 call 5 16 string - -
+0 ident 5 16 - label@5:16:function:string:string():- -
+1 module 1 input2.txt
+1 visible-type Point Point@1
+1 visible-function label string()
+1 decl-struct 1 1 Point Point@1 -
+1 typeref 2 5 int - -
+1 decl-fn 5 1 label - string():-
+1 typeref 5 22 string - -
+1 string 6 12 string - -

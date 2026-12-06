@@ -30,11 +30,11 @@
 // IN THE SOFTWARE.
 //
 
-// write_executable writes data to path with mode 0755, creating or
+// runtime_write_executable writes data to path with mode 0755, creating or
 // truncating the file. It returns 0 on success or a negative errno. The path
 // is copied into a NUL-terminated byte array because constructed strings are
 // not guaranteed to carry a terminator in every runtime.
-public fn write_executable(string path, byte[] data) -> int {
+public fn runtime_write_executable(string path, byte[] data) -> int {
     byte[] terminated = new byte[length(path) + 1];
     int index = 0;
     while (index < length(path)) {
@@ -65,9 +65,9 @@ public fn write_executable(string path, byte[] data) -> int {
     return 0;
 }
 
-// write_bytes writes data to path with mode 0644, creating or truncating the
-// file. It is the non-executable sibling of write_executable.
-public fn write_bytes(string path, byte[] data) -> int {
+// runtime_write_bytes writes data to path with mode 0644, creating or truncating the
+// file. It is the non-executable sibling of runtime_write_executable.
+public fn runtime_write_bytes(string path, byte[] data) -> int {
     byte[] terminated = new byte[length(path) + 1];
     int index = 0;
     while (index < length(path)) {

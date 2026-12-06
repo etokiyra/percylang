@@ -1,0 +1,14 @@
+ctype int
+ctype float
+ctype bool
+ctype string
+ctype void
+ctype array
+ctype map
+ctype-enum 0 Color
+ctype-struct 0 Point
+ctype-union 0 Value
+ctype-enum 1 Color
+ctype-struct 1 Point
+ctype-union 1 Value
+ctype-none

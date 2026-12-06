@@ -1,0 +1,33 @@
+decimal 0 000 42 00042 -42 -0042
+decimal edges 9223372036854775807 -9223372036854775808 7
+hex 0 ff 1000 00001000 ffffffffffffffff ffffffffffffffd6
+hex edges 8000000000000000 00ff 00000000000000000001
+binary 0 1 101 00000101 1111111111111111111111111111111111111111111111111111111111111111
+binary edges 1000000000000000000000000000000000000000000000000000000000000000 0000000011
+parse decimal 42
+parse negative -42
+parse plus 42
+parse zeros 7
+parse max 9223372036854775807
+parse min -9223372036854775808
+parse hex 255
+parse hex upper 255
+parse hex negative -255
+parse binary 10
+parse base 36 35
+parse base 36 word 42679042
+parse zero base 2 0
+parse empty failed 1 empty number
+parse sign failed 2 expected a digit after the sign
+parse space failed 1 invalid digit for base 10
+parse trailing failed 2 invalid digit for base 10
+parse letter failed 3 invalid digit for base 10
+parse bad binary failed 3 invalid digit for base 2
+parse bad hex failed 2 invalid digit for base 16
+parse overflow failed 1 integer out of range
+parse underflow failed 20 integer out of range
+parse base low failed 1 base 1 is outside 2..36
+parse base high failed 1 base 37 is outside 2..36
+round trip decimal 12345
+round trip hex deadbeef
+round trip binary 11111111

@@ -23,24 +23,64 @@ longer identity is needed). Source files use the **`.pcy`** extension.
 
 ## Quick start
 
-A Go-free first build needs a C compiler and Boehm GC (`libgc`) only to compile
-the checked-in seed:
+On Linux x86-64 the first build needs no Go and no C compiler: the checkout
+ships a native bootstrap seed that the installer verifies and runs.
 
 ```sh
 git clone https://github.com/etokiyra/percylang.git
 cd percylang
 
-# Compile the C seed, build/verify/install the native toolchain, and copy std/.
+# Verify the native seed, build/verify/install the toolchain, and copy std/.
 sh tools/install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-If `PURR_BOOTSTRAP` or `purr` on `PATH` already names a Percy compiler, the
-installer uses it and skips the C seed. `tools/install.sh` runs
+If the native seed is missing or fails its digest, the installer compiles the
+checked-in C seed with `CC` and Boehm GC (`libgc`); that path builds the
+compiler source, but the native backend still targets Linux x86-64. If
+`PURR_BOOTSTRAP` or `purr` on `PATH` already names a Percy compiler, that
+compiler is used and no seed is needed. See [`PLATFORMS.md`](PLATFORMS.md) for
+the supported matrix and the port plan. `tools/install.sh` runs
 `purr self install`: it installs `~/.local/bin/purr` and
 `~/.local/lib/percy/std`, then uses the installed binary to rebuild the
 toolchain as a bootstrap check. Every build after the first bootstrap is
 performed by the native Percy compiler.
+
+### Verification without Go or C
+
+`tools/verify.sh` installs the toolchain from the native seed, then builds and
+runs every fixture, `tests/modules`, the 30-case checker corpus, the 27-case
+parser corpus, the 5-case semantic-model and 4-case declaration corpora, the
+6-case line-level expression corpus, the 6-case function-body corpus (with
+literal-pool ordering)
+(expression, call, cross-module call, control, and struct rendering), the
+13-tree loader corpus, the 4-case loader-environment corpus, the 5-unit
+codegen corpus, the 4-file codegen
+directive corpus (names, C types, escaping, output accumulation), the 4-case unit-error corpus, the
+7 native lowering diagnostics, and the 93-program native corpus, compares their output, status,
+and stderr with the checked-in expectations, exercises the `help`, `new`+`run`,
+`test`, `doc`, and `fmt` commands against checked-in outputs, and finally
+rebuilds `purr.pcy` twice to check that the compiler reproduces itself byte for
+byte. Only a POSIX shell and basic file utilities are needed; no Go and no C
+compiler are involved. The Go test
+`TestGoFreeVerificationInCleanCopy` performs the same run from a clean copy of
+just the shipped compiler, standard library, seeds, tools, and fixtures, with a
+PATH that contains no Go or C compiler, and `TestNativeSeedReleaseFlow` runs the
+release flow (install, `new`, project `run`, project `test`, and a byte-identical
+self rebuild) the same way. `tools/update_native_expectations.sh` regenerates
+the native corpus expectations, `tools/update_parser_expectations.sh`
+regenerates the parser cases, and `tools/update_checker_expectations.sh`
+regenerates the checker cases, `tools/update_model_expectations.sh` the semantic-model
+and declaration cases, `tools/update_loader_expectations.sh` the loader trees,
+`tools/update_loader_env_expectations.sh` the loader-environment cases,
+`tools/update_codegen_expectations.sh` the codegen units,
+`tools/update_codegen_directive_expectations.sh` the directive files,
+`tools/update_unit_error_expectations.sh` the unit rejections,
+`tools/update_function_expectations.sh` the function bodies,
+`tools/update_expression_expectations.sh` the line-level expression cases, and
+`tools/update_native_bad_expectations.sh` the native lowering diagnostics; the
+Go corpus tests still compare them with the C, parser, checker, model,
+declaration, expression, loader, function, and generator references.
 
 Building and testing the frozen Go reference still needs Go:
 
@@ -198,14 +238,18 @@ explicit deferred error.
 | Compiler frontend | lexer, parser, checker, loader, and semantic model implemented in both the Go reference and Percy |
 | Native backend | default for the shipped `purr`: typed IR, x86-64 selector, static ELF64 writer, conservative mark-sweep GC, exact `%g` float printing, 16-byte System V stack alignment |
 | C backend | complete and kept as the frozen reference; the Go CLI still uses it and the bootstrap still needs a C compiler |
-| Self-hosting | the C pipeline and the native pipeline each reach a byte-identical fixpoint; Go still builds stage 1 |
-| Standard library | started: `std/string`, `std/test`, `std/sha256`, `std/crypto`, `std/bigint`, `std/ec`, `std/x509`, `std/array`, `std/io`, `std/map`, `std/net`, and `std/http` |
-| Package management, formatter, test runner, docs, LSP | planned |
-| Platforms | Linux x86-64 for the native backend; the C reference is portable in principle |
+| Self-hosting | the C pipeline and the native pipeline each reach a byte-identical fixpoint; the native seed installs and verifies the toolchain without Go or a C compiler on Linux x86-64 |
+| Standard library | twenty-eight modules: `std/string`, `test`, `sha256`, `crypto`, `bigint`, `ec`, `x509`, `array`, `io`, `map`, `path`, `sort`, `fs`, `os`, `platform`, `bytes`, `encoding`, `csv`, `json`, `clock`, `time`, `math`, `text`, `rand`, `format`, `set`, `net`, `http` |
+| Package management, formatter, test runner, docs | implemented: `purr lock`, `install`, `fetch`, `publish`, `fmt`, `test`, `doc`, and `self` |
+| LSP, editor integration, hosted registry | planned |
+| Platforms | Linux x86-64 for the native backend and seed; see [`PLATFORMS.md`](PLATFORMS.md) |
 
 The full test suite is differential: every fixture and corpus input is run through
 the Go reference and the Percy implementation, and their generated output,
-diagnostics, native ELFs, and program behavior are compared byte for byte.
+diagnostics, native ELFs, and program behavior are compared byte for byte. The
+Go-free gate (`tools/verify.sh`) additionally checks the fixtures, native
+corpus, CLI commands, and self-build fixpoint from the checked-in native seed
+without Go or a C compiler.
 
 ---
 
@@ -215,6 +259,8 @@ diagnostics, native ELFs, and program behavior are compared byte for byte.
 | --- | --- |
 | `SPEC.md` | the language specification and the list of deferred decisions |
 | `AGENTS.md` | project process, architecture rules, and the phase history |
+| `PLATFORMS.md` | supported platforms, seed matrix, and the port plan |
+| `.github/workflows/verify.yml` | the Go-free acceptance job and the Go reference job |
 | `VISION.md` | what Percy is for and the three kinds of independence it targets |
 | `cmd/purr/` | the Go CLI: frozen bootstrap, test harness, and differential reference |
 | `lexer/`, `parser/`, `checker/`, `loader/`, `codegen/`, `runtime/` | the Go reference implementation |
@@ -222,10 +268,10 @@ diagnostics, native ELFs, and program behavior are compared byte for byte.
 | `purr/` | the Percy-written `purr` toolchain (`purr.pcy`, `purr/*.pcy`) and the embedded C runtime |
 | `runtime/csrc/` | the MIT-licensed C runtime linked into programs built by the C reference |
 | `runtime/pcy/` | the MIT-licensed Percy runtime helpers used by the native backend |
-| `std/` | the MIT-licensed standard library written in Percy (`std/string`, `test`, `sha256`, `crypto`, `bigint`, `ec`, `x509`, `array`, `io`, `map`, `net`, `http`) |
+| `std/` | the MIT-licensed standard library written in Percy (`std/string`, `test`, `sha256`, `crypto`, `bigint`, `ec`, `x509`, `array`, `io`, `map`, `path`, `sort`, `fs`, `os`, `platform`, `bytes`, `encoding`, `csv`, `json`, `clock`, `time`, `math`, `text`, `rand`, `format`, `set`, `net`, `http`) |
 | `tests/` | end-to-end fixtures and their expected output |
 | `tests/native/` | the native backend's execution corpus |
-| `bootstrap/` | the checked-in C seed that bootstraps the native toolchain without Go |
+| `bootstrap/` | the per-platform native seed matrix (`seeds/<os>_<arch>/`, Linux x86-64 populated) and the portable C seed that bootstrap the toolchain without Go |
 | `tools/` | runtime embedding, seed build, and installer scripts |
 
 The compiler is GPL-3.0-or-later. The runtime and everything linked into a
@@ -264,6 +310,21 @@ fast as it used to be (~8m23s to ~4m15s on the reference machine):
 None of these caches store generated code, so a code change cannot produce a
 stale result. The first run after a source change is the slowest; later runs
 reuse the caches.
+
+### Release gates and CI
+
+`tools/verify.sh` is the primary acceptance gate for the shipped toolchain: it
+uses only the checked-in native seed and basic shell utilities to verify the
+fixtures, the native corpus, the CLI commands, and the self-build fixpoint with
+no Go and no C compiler. `tools/ci.sh` runs that gate and then the Go reference
+suite when Go is available; `sh tools/ci.sh --go-free-only` stops after the
+primary gate.
+
+`.github/workflows/verify.yml` runs the same two jobs: a Go-free acceptance job
+on `ubuntu-latest` with a PATH restricted to shell utilities, `CC=/nonexistent`,
+and `PURR_BOOTSTRAP=/nonexistent`, plus the Go reference suite (`go vet`,
+`gofmt`, and `go test ./...`) with Boehm GC installed. Both are required; the Go
+job is the reference oracle, not the bootstrap.
 
 To regenerate the embedded runtime after changing `runtime/csrc/`:
 

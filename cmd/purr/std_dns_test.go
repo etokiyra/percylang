@@ -110,7 +110,7 @@ func TestPercyDNSResolutionBothPipelines(t *testing.T) {
 	if cRun.status != 0 || cRun.stderr != "" || cRun.stdout != "200\ndns http\n" {
 		t.Fatalf("C pipeline: status %d, stdout %q, stderr %q", cRun.status, cRun.stdout, cRun.stderr)
 	}
-	native := buildPurrPcyWithGo(t)
+	native := nativeSeedToolchain(t)
 	nativeRun := runExternal(t, native, []string{"run", sourcePath}, directory, nil)
 	if nativeRun.status != 0 || nativeRun.stderr != "" || nativeRun.stdout != "200\ndns http\n" {
 		t.Fatalf("native pipeline: status %d, stdout %q, stderr %q",

@@ -155,7 +155,7 @@ func TestPercyCryptoBothPipelines(t *testing.T) {
 			cRun.status, cRun.stderr, cRun.stdout, expected)
 	}
 
-	native := buildPurrPcyWithGo(t)
+	native := nativeSeedToolchain(t)
 	nativeExecutable := filepath.Join(directory, "crypto-native")
 	built := runExternal(t, native, []string{"build", "--native", sourcePath, "-o", nativeExecutable}, directory, nil)
 	if built.status != 0 || built.stderr != "" {

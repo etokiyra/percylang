@@ -1,0 +1,27 @@
+pad left 0 [abc]
+pad left 3 [abc]
+pad left 7 [    abc]
+pad right 7 [abc    ]
+pad center 8 [  abc   ]
+pad center 9 [   abc   ]
+wrap words
+[the quick]
+[brown fox]
+[jumps]
+wrap long word
+[abcd]
+[efgh]
+[ij]
+wrap width one
+[a]
+[b]
+[c]
+wrap paragraphs
+[line one]
+[]
+[line two]
+wrap spaces
+[spaces collapsed]
+wrap zero [unchanged text]
+case true true true
+case mismatch false false

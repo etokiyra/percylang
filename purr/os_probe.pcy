@@ -1,0 +1,67 @@
+import "std/os.pcy";
+// os_probe is the driver for the Go test that compares std/os.pcy with the
+// operating system. Output is line-oriented so the test can compare whole
+// streams:
+//
+//   env <name>                  set:[value] or unset
+//   run <program> [args...]     status <n> or failed
+//   capture <program> [args...] status <n>, stdout:[...], stderr:[...] or failed
+//   temp <prefix>               ok:[path] or failed
+fn main() {
+    string[] arguments = argv();
+    if (length(arguments) < 3) {
+        eprint("usage: os_probe <env|run|capture|temp> <argument> [...]");
+        exit(1);
+    }
+    string mode = arguments[1];
+    if (mode == "env") {
+        match (os_env(arguments[2])) {
+            Set(value) {
+                print("set:[" + value + "]");
+            }
+            Unset {
+                print("unset");
+            }
+        }
+        return;
+    }
+    if (mode == "temp") {
+        match (os_temp_directory(arguments[2])) {
+            Ok(path) {
+                print("ok:[" + path + "]");
+            }
+            Failed(message) {
+                print("failed");
+            }
+        }
+        return;
+    }
+    string program = arguments[2];
+    string[] rest = arguments[3..length(arguments)];
+    if (mode == "run") {
+        match (os_run(program, rest)) {
+            Ok(status) {
+                print("status", status);
+            }
+            Failed(message) {
+                print("failed");
+            }
+        }
+        return;
+    }
+    if (mode == "capture") {
+        match (os_run_capture(program, rest)) {
+            Ok(status, out, err) {
+                print("status", status);
+                print("stdout:[" + out + "]");
+                print("stderr:[" + err + "]");
+            }
+            Failed(message) {
+                print("failed");
+            }
+        }
+        return;
+    }
+    eprint("unknown mode: " + mode);
+    exit(1);
+}

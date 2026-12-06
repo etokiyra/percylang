@@ -1,0 +1,28 @@
+ok modules 2 types 1 functions 1 bodies 1
+0 module 0 input.txt
+0 visible-type Point Point@0
+0 visible-function main void()
+0 decl-struct 1 1 Point Point@0 -
+0 typeref 2 5 int - -
+0 typeref 3 5 int - -
+0 decl-fn 6 1 main - void():-
+0 typeref 7 5 Point@0 - -
+0 struct-literal 7 15 Point@0 - -
+0 typeref 7 15 Point@0 - -
+0 int 7 27 int - -
+0 int 7 34 int - -
+0 typeref 8 5 int - -
+0 binary 8 15 int - -
+0 member 8 15 int - -
+0 ident 8 15 Point@0 p@7:5:variable:Point@0 -
+0 member 8 21 int - -
+0 ident 8 21 Point@0 p@7:5:variable:Point@0 -
+0 assign 9 5 int - -
+0 member 9 5 int - -
+0 ident 9 5 Point@0 p@7:5:variable:Point@0 -
+0 ident 9 11 int sum@8:5:variable:int -
+0 assign 10 5 int - -
+0 member 10 5 int - -
+0 ident 10 5 Point@0 p@7:5:variable:Point@0 -
+0 int 10 12 int - -
+1 module 1 input2.txt

@@ -1,0 +1,21 @@
+Percy compiler
+
+Usage:
+  purr build <file.pcy> [-o <output>]   Compile a Percy source file
+  purr run <file.pcy>                   Compile and run a Percy source file
+  purr test [--native]                  Run the project's tests
+  purr fmt <path>... [--check]         Format files or directory trees
+  purr doc <file.pcy>                  Print Markdown documentation
+  purr lock [--check]                   Write or verify purr.lock
+  purr install [--check]                Install vendored dependencies
+  purr fetch [--check]                  Fetch dependencies into the cache
+  purr publish <name> <version>         Publish a package to the registry
+  purr self (build|install)             Build or install the toolchain
+  purr new [--lib] <name>               Create a new project
+  purr help                             Show this help
+
+Options:
+  -o, --output <path>   Write the executable to <path> (build only)
+
+Builds use the Percy-native backend and need no C compiler.
+Compiled programs carry the Percy runtime and garbage collector.

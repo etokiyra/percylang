@@ -318,7 +318,7 @@ func TestPurrPcyVersionRanges(t *testing.T) {
 
 func TestPurrPcyInstallFailures(t *testing.T) {
 	requireToolchain(t)
-	executable := buildPurrPcyWithGo(t)
+	executable := nativeSeedToolchain(t)
 
 	newProject := func(t *testing.T, dependencies string) string {
 		project := t.TempDir()

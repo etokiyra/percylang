@@ -1,0 +1,1 @@
+error %LOADER%/outside.pcy: import resolves outside the root directory %LOADER%/outside

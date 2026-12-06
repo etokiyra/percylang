@@ -125,7 +125,7 @@ func TestInstallerFallsBackToSeed(t *testing.T) {
 	prefix := t.TempDir()
 
 	installed := runExternal(t, "/bin/sh", []string{"tools/install.sh", "--prefix", prefix}, root,
-		[]string{"PURR_BOOTSTRAP=/nonexistent-bootstrap"})
+		[]string{"PURR_BOOTSTRAP=/nonexistent-bootstrap", "PERCY_NATIVE_SEED_DIR=/nonexistent-seed-dir"})
 	if installed.status != 0 || !strings.Contains(installed.stderr, "building the C seed") {
 		t.Fatalf("installer fallback: status %d, stdout %q, stderr %q", installed.status, installed.stdout, installed.stderr)
 	}
@@ -148,7 +148,7 @@ func TestPurrPcySelfUpdate(t *testing.T) {
 	requireToolchain(t)
 	root := repoPath(t, "..", "..")
 	index := filepath.Join(root, "bootstrap")
-	executable := buildPurrPcyWithGo(t)
+	executable := nativeSeedToolchain(t)
 
 	checkout := t.TempDir()
 	updated := runExternal(t, executable, []string{"self", "update", "--index", index}, checkout, nil)

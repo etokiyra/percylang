@@ -1,0 +1,21 @@
+format 1970-01-01T00:00:00Z
+format 2000-01-01T00:00:00Z
+format 1969-12-31T23:59:59Z
+format 2023-11-14T22:13:20Z
+epoch 0 1970-01-01T00:00:00Z
+utc 946684800 2000-01-01T00:00:00Z
+east 946684800 2000-01-01T00:00:00Z
+west 946684800 2000-01-01T00:00:00Z
+leap day 1709210096 2024-02-29T12:34:56Z
+lowercase 0 1970-01-01T00:00:00Z
+fraction 0 1970-01-01T00:00:00Z
+empty failed 1 expected an RFC 3339 timestamp
+missing zone failed 20 expected 'Z' or a numeric offset
+bad month failed 6 month out of range
+bad day failed 9 day out of range
+bad hour failed 12 hour out of range
+bad separator failed 11 expected 'T' after the date
+bad offset failed 20 offset out of range
+trailing failed 21 trailing characters after the timestamp
+empty fraction failed 20 expected a fractional digit
+clock true true

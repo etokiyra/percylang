@@ -1,0 +1,8 @@
+program
+  fn 1 1 default main
+    ret-none
+    block 1 11
+      expr-stmt 2 5
+        call 2 5 2 10
+          ident 2 5 print
+          string 2 11 "hi"

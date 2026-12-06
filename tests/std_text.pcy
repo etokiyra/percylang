@@ -1,0 +1,34 @@
+import "std/text.pcy";
+
+fn show(string label, string value) {
+    print(label, "[" + value + "]");
+}
+
+fn show_wrapped(string label, string value) {
+    print(label);
+    string[] lines = split(value, "\n");
+    int index = 0;
+    while (index < length(lines)) {
+        print("[" + lines[index] + "]");
+        index++;
+    }
+}
+
+fn main() {
+    show("pad left 0", text_pad_left("abc", 0));
+    show("pad left 3", text_pad_left("abc", 3));
+    show("pad left 7", text_pad_left("abc", 7));
+    show("pad right 7", text_pad_right("abc", 7));
+    show("pad center 8", text_pad_center("abc", 8));
+    show("pad center 9", text_pad_center("abc", 9));
+
+    show_wrapped("wrap words", text_wrap("the quick brown fox jumps", 10));
+    show_wrapped("wrap long word", text_wrap("abcdefghij", 4));
+    show_wrapped("wrap width one", text_wrap("a b c", 1));
+    show_wrapped("wrap paragraphs", text_wrap("line one\n\nline two", 20));
+    show_wrapped("wrap spaces", text_wrap("  spaces   collapsed  ", 20));
+    show("wrap zero", text_wrap("unchanged text", 0));
+
+    print("case", text_equal_ignore_case("Hello", "hELLo"), text_equal_ignore_case("a", "A"), text_equal_ignore_case("", ""));
+    print("case mismatch", text_equal_ignore_case("abc", "abd"), text_equal_ignore_case("Ä", "ä"));
+}

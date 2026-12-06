@@ -1,0 +1,4 @@
+import "./sub/../a.pcy";
+
+fn main() {
+}

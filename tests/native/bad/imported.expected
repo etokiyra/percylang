@@ -1,0 +1,1 @@
+error %BAD%/imported.pcy:1:1: program has no entry point: define fn main() in the root module

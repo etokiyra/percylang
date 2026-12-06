@@ -96,7 +96,7 @@ func TestPercyHTTPTimeoutBothPipelines(t *testing.T) {
 		t.Fatalf("C pipeline ignored PERCY_HTTP_TIMEOUT_MS: took %s", cElapsed)
 	}
 
-	native := buildPurrPcyWithGo(t)
+	native := nativeSeedToolchain(t)
 	started = time.Now()
 	nativeRun := runExternal(t, native, []string{"run", sourcePath}, directory, environment)
 	nativeElapsed := time.Since(started)
@@ -138,7 +138,7 @@ func TestPercyDNSTimeoutBothPipelines(t *testing.T) {
 		t.Fatalf("C pipeline ignored PERCY_DNS_TIMEOUT_MS: took %s", cElapsed)
 	}
 
-	native := buildPurrPcyWithGo(t)
+	native := nativeSeedToolchain(t)
 	started = time.Now()
 	nativeRun := runExternal(t, native, []string{"run", sourcePath}, directory, environment)
 	nativeElapsed := time.Since(started)

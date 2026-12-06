@@ -1,0 +1,19 @@
+env unset
+env unset
+env unset
+env fallback fallback
+run 0
+run 7
+run failed
+capture 3 [abc] [xyz]
+capture 0 [] []
+succeeded true false
+temp absolute true
+temp prefix true
+temp write true
+temp remove true
+temp exists false
+temp failed
+temp failed
+temp failed
+temp failed

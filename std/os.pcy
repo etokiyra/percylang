@@ -1,0 +1,140 @@
+// std/os.pcy - process and environment helpers over the recoverable built-ins.
+//
+// This module is part of the standard library and is licensed MIT, because it
+// is compiled into user programs. Every function is recoverable: failures are
+// reported through result unions instead of terminating the program, and
+// process failures keep the runtime's Go-compatible `fork/exec` messages.
+//
+// The `os_` prefix and the `Os` type prefix follow the shared-namespace rule
+// used by std/path and std/fs: every public declaration joins one program
+// namespace, and the compiler's own modules declare generic helpers.
+// OsEnvironment is the environment lookup result. A variable set to the empty
+// string is Set with an empty value; a name that is absent, empty, or contains
+// "=" is Unset.
+public union OsEnvironment {
+    Set {
+        string value;
+    }
+    Unset
+}
+
+// OsRun is the process launch result. A normal exit and a signal termination
+// are both Ok with the runtime's status mapping (0..255, or 128 + signal);
+// only a failure to start the program is Failed.
+public union OsRun {
+    Ok {
+        int status;
+    }
+    Failed {
+        string message;
+    }
+}
+
+// OsCapture is the process capture result: the exit status plus the child's
+// captured standard output and standard error.
+public union OsCapture {
+    Ok {
+        int status;
+        string stdout;
+        string stderr;
+    }
+    Failed {
+        string message;
+    }
+}
+
+// OsTempDirectory is the temporary-directory creation result.
+public union OsTempDirectory {
+    Ok {
+        string path;
+    }
+    Failed {
+        string message;
+    }
+}
+
+// os_env returns the value of one environment variable.
+public fn os_env(string name) -> OsEnvironment {
+    match (try_getenv(name)) {
+        Set(value) {
+            return OsEnvironment.Set {
+                value = value
+            };
+        }
+        Unset {
+            return OsEnvironment.Unset;
+        }
+    }
+}
+
+// os_env_or returns the variable's value, or fallback when it is unset.
+public fn os_env_or(string name, string fallback) -> string {
+    match (os_env(name)) {
+        Set(value) {
+            return value;
+        }
+        Unset {
+            return fallback;
+        }
+    }
+}
+
+// os_run executes program directly with argv[0] = program and arguments as
+// argv[1..]. There is no shell and no PATH search; the child inherits the
+// environment, working directory, and standard streams.
+public fn os_run(string program, string[] arguments) -> OsRun {
+    match (try_run(program, arguments)) {
+        Ok(status) {
+            return OsRun.Ok {
+                status = status
+            };
+        }
+        Failed(message) {
+            return OsRun.Failed {
+                message = message
+            };
+        }
+    }
+}
+
+// os_run_capture executes program like os_run but redirects the child's
+// stdin to /dev/null and captures standard output and standard error
+// separately (16 MiB per stream).
+public fn os_run_capture(string program, string[] arguments) -> OsCapture {
+    match (try_run_capture(program, arguments)) {
+        Ok(status, out, err) {
+            return OsCapture.Ok {
+                status = status,
+                stdout = out,
+                stderr = err
+            };
+        }
+        Failed(message) {
+            return OsCapture.Failed {
+                message = message
+            };
+        }
+    }
+}
+
+// os_temp_directory creates a fresh uniquely named directory under $TMPDIR
+// (or /tmp) whose name begins with prefix and returns its absolute path.
+public fn os_temp_directory(string prefix) -> OsTempDirectory {
+    match (try_create_temp_directory(prefix)) {
+        Ok(path) {
+            return OsTempDirectory.Ok {
+                path = path
+            };
+        }
+        Failed(message) {
+            return OsTempDirectory.Failed {
+                message = message
+            };
+        }
+    }
+}
+
+// os_succeeded reports whether a process status is exactly zero.
+public fn os_succeeded(int status) -> bool {
+    return status == 0;
+}

@@ -6338,6 +6338,52 @@ func lowerCorpusSources(t *testing.T) []string {
 // the Percy pipeline's production is byte-compared in its own test. The
 // sources stay deliberately small because the selector's slice frame carries
 // at most fourteen locals per function.
+// corpusArguments reads the optional checked-in arguments for one native
+// corpus program, one argument per line.
+func corpusArguments(t *testing.T, source string) []string {
+	t.Helper()
+	path := strings.TrimSuffix(source, ".pcy") + ".args"
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatalf("reading %s: %v", path, err)
+	}
+	lines := strings.Split(string(data), "\n")
+	if len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	return lines
+}
+
+// corpusExpectations reads the checked-in stdout, status, and stderr for one
+// native corpus program. The status defaults to zero and stderr to empty.
+func corpusExpectations(t *testing.T, source string) (string, int, string) {
+	t.Helper()
+	base := strings.TrimSuffix(source, ".pcy")
+	stdout, err := os.ReadFile(base + ".expected")
+	if err != nil {
+		t.Fatalf("reading %s.expected: %v", base, err)
+	}
+	status := 0
+	if data, err := os.ReadFile(base + ".status"); err == nil {
+		status, err = strconv.Atoi(strings.TrimSpace(string(data)))
+		if err != nil {
+			t.Fatalf("parsing %s.status: %v", base, err)
+		}
+	} else if !os.IsNotExist(err) {
+		t.Fatalf("reading %s.status: %v", base, err)
+	}
+	stderr := ""
+	if data, err := os.ReadFile(base + ".stderr"); err == nil {
+		stderr = string(data)
+	} else if !os.IsNotExist(err) {
+		t.Fatalf("reading %s.stderr: %v", base, err)
+	}
+	return string(stdout), status, stderr
+}
+
 func TestNativeProbeLowerCorpus(t *testing.T) {
 	t.Parallel()
 	requireToolchain(t)
@@ -6347,7 +6393,16 @@ func TestNativeProbeLowerCorpus(t *testing.T) {
 		name := strings.TrimSuffix(filepath.Base(source), ".pcy")
 		t.Run(name, func(t *testing.T) {
 			directory := t.TempDir()
+			arguments := corpusArguments(t, source)
 			cRun := runExternal(t, purr, []string{"run", source}, directory, nil)
+			if len(arguments) > 0 {
+				cBinary := filepath.Join(directory, name+"-c")
+				built := runExternal(t, purr, []string{"build", source, "-o", cBinary}, directory, nil)
+				if built.status != 0 || built.stderr != "" {
+					t.Fatalf("C build with arguments: status %d, stderr %q", built.status, built.stderr)
+				}
+				cRun = runExternal(t, cBinary, arguments, directory, nil)
+			}
 
 			native := filepath.Join(directory, name)
 			written := runExternal(t, executable, []string{"lower", source, native}, directory, nil)
@@ -6358,10 +6413,15 @@ func TestNativeProbeLowerCorpus(t *testing.T) {
 				t.Fatalf("chmod native: %v", err)
 			}
 
-			run := runExternal(t, native, nil, directory, []string{"PATH=/nonexistent"})
+			run := runExternal(t, native, arguments, directory, []string{"PATH=/nonexistent"})
 			if run.status != cRun.status || run.stdout != cRun.stdout || run.stderr != cRun.stderr {
 				t.Fatalf("native behavior differs:\nC: %d %q %q\nnative: %d %q %q",
 					cRun.status, cRun.stdout, cRun.stderr, run.status, run.stdout, run.stderr)
+			}
+			expectedStdout, expectedStatus, expectedStderr := corpusExpectations(t, source)
+			if run.status != expectedStatus || run.stdout != expectedStdout || run.stderr != expectedStderr {
+				t.Fatalf("native behavior differs from the checked-in expectation:\nexpected: %d %q %q\nnative:   %d %q %q",
+					expectedStatus, expectedStdout, expectedStderr, run.status, run.stdout, run.stderr)
 			}
 
 			// The production is deterministic: a rebuild is byte-identical.
@@ -7106,65 +7166,32 @@ func TestNativeProbeToolchain(t *testing.T) {
 	}
 }
 
-// lowerFailureCase is one unsupported-construct source with its expected
-// message tail. A positionless case omits the position; the loader's
-// read-failure spelling (path with no position) is the pathOnly kind.
-type lowerFailureCase struct {
-	file    string
-	line    string
-	col     string
-	kind    string // "", "pathless", or "readerror"
-	message string
-}
-
-func lowerFailureCases(badDirectory string) []lowerFailureCase {
-	return []lowerFailureCase{
-		{file: "float.pcy", line: "2", col: "21", message: "float literals with more than 17 significant digits are not supported yet"},
-
-		{file: "imported.pcy", line: "1", col: "1", message: "program has no entry point: define fn main() in the root module"},
-		{file: "lex.pcy", line: "2", col: "29", message: "newline in string literal"},
-		{file: "missing.pcy", kind: "readerror", message: "cannot read source file: open " + filepath.Join(badDirectory, "not_here.pcy") + ": no such file or directory"},
-		{file: "parse.pcy", line: "2", col: "17", message: `expected an expression, found Semicolon ";"`},
-		{file: "typeerror.pcy", line: "2", col: "17", message: `initializer for variable "value": expected int, found string`},
-	}
-}
-
-// lowerFailureWant composes the expected `error` line for one case under one
-// bad directory spelling.
-func lowerFailureWant(badDirectory string, failure lowerFailureCase) string {
-	source := filepath.Join(badDirectory, failure.file)
-	lead := "error " + source
-	if failure.kind == "pathless" {
-		return "error " + failure.message + "\n"
-	}
-	if failure.kind == "readerror" || failure.line == "0" {
-		if failure.kind == "readerror" {
-			// A read failure names the missing file, not the importer.
-			missing := filepath.Join(badDirectory, "not_here.pcy")
-			return "error " + missing + ": " + failure.message + "\n"
-		}
-		return lead + ": " + failure.message + "\n"
-	}
-	return "error " + source + ":" + failure.line + ":" + failure.col + ": " + failure.message + "\n"
-}
-
-// TestNativeProbeLowerFailures pins one deterministic message per
-// unsupported construct, lex error, parse error, check error, and load
-// failure: on standard output, with status 1 and empty standard error,
-// exactly like the failure scenes above.
+// TestNativeProbeLowerFailures pins one deterministic diagnostic per
+// unsupported construct, lex error, parse error, check error, and load failure:
+// on standard output, with status 1 and empty standard error, exactly like the
+// checked-in tests/native/bad/<name>.expected files. The absolute bad-directory
+// path is stored as %BAD% and substituted here.
 func TestNativeProbeLowerFailures(t *testing.T) {
 	t.Parallel()
 	executable := buildNativeProbe(t)
 	bad := repoPath(t, "..", "..", "tests", "native", "bad")
 	directory := t.TempDir()
-	for _, failure := range lowerFailureCases(bad) {
-		t.Run(failure.file, func(t *testing.T) {
-			source := filepath.Join(bad, failure.file)
+	sources, err := filepath.Glob(filepath.Join(bad, "*.pcy"))
+	if err != nil || len(sources) == 0 {
+		t.Fatalf("globbing the bad corpus: %v (%d)", err, len(sources))
+	}
+	for _, source := range sources {
+		name := strings.TrimSuffix(filepath.Base(source), ".pcy")
+		t.Run(name, func(t *testing.T) {
+			expected, err := os.ReadFile(filepath.Join(bad, name+".expected"))
+			if err != nil {
+				t.Fatalf("reading the expectation: %v", err)
+			}
+			want := strings.ReplaceAll(string(expected), "%BAD%", filepath.Clean(bad))
 			result := runExternal(t, executable, []string{"lower", source}, directory, nil)
 			if result.status != 1 {
 				t.Fatalf("status %d, want 1", result.status)
 			}
-			want := lowerFailureWant(filepath.Clean(bad), failure)
 			if result.stdout != want {
 				t.Fatalf("failure message differs:\n--- got ---\n%s--- want ---\n%s", result.stdout, want)
 			}
@@ -7409,14 +7436,18 @@ func TestNativeProbePercyPipelineLower(t *testing.T) {
 	}
 
 	bad := filepath.Clean(repoPath(t, "..", "..", "tests", "native", "bad"))
-	for _, failure := range lowerFailureCases(bad) {
-		t.Run("bad-"+failure.file, func(t *testing.T) {
-			source := filepath.Join(bad, failure.file)
+	badSources, err := filepath.Glob(filepath.Join(bad, "*.pcy"))
+	if err != nil || len(badSources) == 0 {
+		t.Fatalf("globbing the bad corpus: %v (%d)", err, len(badSources))
+	}
+	for _, source := range badSources {
+		name := strings.TrimSuffix(filepath.Base(source), ".pcy")
+		t.Run("bad-"+name, func(t *testing.T) {
 			goResult := runExternal(t, goExecutable, []string{"lower", source}, directory, nil)
 			pcyResult := runExternal(t, pcyExecutable, []string{"lower", source}, directory, nil)
 			if pcyResult.status != goResult.status || pcyResult.stdout != goResult.stdout || pcyResult.stderr != goResult.stderr {
 				t.Fatalf("failures differ for %s:\nGo: %d %q %q\nPercy: %d %q %q",
-					failure.file, goResult.status, goResult.stdout, goResult.stderr,
+					name, goResult.status, goResult.stdout, goResult.stderr,
 					pcyResult.status, pcyResult.stdout, pcyResult.stderr)
 			}
 		})

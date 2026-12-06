@@ -1,0 +1,1 @@
+error %BAD%/float.pcy:2:21: float literals with more than 17 significant digits are not supported yet

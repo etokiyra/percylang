@@ -1,0 +1,15 @@
+struct Point {
+    int x;
+    int y;
+}
+
+fn main() {
+    Point p = Point { x = 1, y = 2 };
+    p.x = p.y;
+    int[] values = new int[] { 1, 2, 3 };
+    values[0] += 2;
+    map[string]int counts = new map[string]int;
+    counts["a"] = 1;
+    counts["a"] += 2;
+    print(p.x, values[0], counts["a"], length(values));
+}

@@ -16,7 +16,8 @@ import (
 // contents cannot hide or falsely report the word, and fails when byte is still
 // used as an identifier. After 8.3b, byte as a type keyword has its own token
 // kind and is intentionally not reported here. The native lowering's
-// `tests/native/bad` directory is skipped: its failure-mode sources
+// `tests/native/bad` directory and the parser and loader corpora's deliberately
+// invalid diagnostic cases are skipped: their failure-mode sources
 // intentionally include lexical errors, which are pinned as such.
 func TestNoByteIdentifierTokens(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
@@ -34,6 +35,12 @@ func TestNoByteIdentifierTokens(t *testing.T) {
 				return fs.SkipDir
 			}
 			if entry.Name() == "bad" && strings.HasSuffix(filepath.ToSlash(path), "tests/native/bad") {
+				return fs.SkipDir
+			}
+			if entry.Name() == "parser" && strings.HasSuffix(filepath.ToSlash(path), "tests/parser") {
+				return fs.SkipDir
+			}
+			if entry.Name() == "loader" && strings.HasSuffix(filepath.ToSlash(path), "tests/loader") {
 				return fs.SkipDir
 			}
 			return nil

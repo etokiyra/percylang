@@ -1,0 +1,4 @@
+program
+  fn 1 1 default main
+    ret-none
+    block 1 11

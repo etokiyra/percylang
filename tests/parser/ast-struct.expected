@@ -1,0 +1,24 @@
+program
+  struct 1 1 default Point
+    field 2 5 x
+      type-name 2 5 int
+    field 3 5 y
+      type-name 3 5 int
+  fn 6 1 default main
+    ret-none
+    block 6 11
+      var 7 5 p
+        type-name 7 5 Point
+        present
+          struct-literal 7 15 7 21
+            type-name 7 15 Point
+            field-init 7 23 x
+              int 7 27 1
+            field-init 7 30 y
+              int 7 34 2
+      expr-stmt 8 5
+        assign 8 5 8 9 =
+          member 8 5 8 6 x
+            ident 8 5 p
+          member 8 11 8 12 y
+            ident 8 11 p

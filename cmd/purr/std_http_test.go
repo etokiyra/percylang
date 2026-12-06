@@ -49,7 +49,7 @@ func TestPercyHTTPClientBothPipelines(t *testing.T) {
 	defer server.Close()
 
 	directory := t.TempDir()
-	native := buildPurrPcyWithGo(t)
+	native := nativeSeedToolchain(t)
 	for _, testCase := range []struct {
 		name string
 		url  string

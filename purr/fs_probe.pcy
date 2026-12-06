@@ -1,0 +1,50 @@
+import "std/fs.pcy";
+import "std/io.pcy";
+// fs_probe is the driver for the Go test that compares std/fs.pcy with the
+// operating system's directory walk. Failures print "failed" so the test
+// compares behavior, not operating-system message text.
+fn show_names(IoNames result) {
+    match (result) {
+        Ok(names) {
+            int index = 0;
+            while (index < length(names)) {
+                print(names[index]);
+                index++;
+            }
+        }
+        Failed(message) {
+            print("failed");
+        }
+    }
+}
+
+fn show_status(IoStatus result) {
+    match (result) {
+        Ok(done) {
+            print("ok");
+        }
+        Failed(message) {
+            print("failed");
+        }
+    }
+}
+
+fn main() {
+    string[] arguments = argv();
+    if (length(arguments) != 3) {
+        eprint("usage: fs_probe <walk|files|remove|ensure> <path>");
+        exit(1);
+    }
+    if (arguments[1] == "walk") {
+        show_names(fs_walk(arguments[2]));
+    } else if (arguments[1] == "files") {
+        show_names(fs_walk_files(arguments[2]));
+    } else if (arguments[1] == "remove") {
+        show_status(fs_remove_tree(arguments[2]));
+    } else if (arguments[1] == "ensure") {
+        show_status(fs_ensure_directory(arguments[2]));
+    } else {
+        eprint("unknown mode: " + arguments[1]);
+        exit(1);
+    }
+}

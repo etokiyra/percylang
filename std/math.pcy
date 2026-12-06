@@ -1,0 +1,189 @@
+// std/math.pcy - integer arithmetic helpers and recoverable integer parsing.
+//
+// This module is part of the standard library and is licensed MIT, because it
+// is compiled into user programs. All arithmetic follows the language's
+// defined 64-bit wraparound; the edge cases are documented on each function.
+// Parsing returns a result union instead of terminating the program, unlike
+// std/string's fatal string_to_int.
+// MathParseResult is the integer-parsing result. Position is the one-based
+// byte index of the first problem.
+public union MathParseResult {
+    Ok {
+        int value;
+    }
+    Failed {
+        int position;
+        string message;
+    }
+}
+
+// math_abs returns the absolute value. The most negative integer has no
+// positive counterpart and is returned unchanged.
+public fn math_abs(int value) -> int {
+    if (value < 0) {
+        return-value;
+    }
+    return value;
+}
+
+// math_min returns the smaller value.
+public fn math_min(int left, int right) -> int {
+    if (left < right) {
+        return left;
+    }
+    return right;
+}
+
+// math_max returns the larger value.
+public fn math_max(int left, int right) -> int {
+    if (left > right) {
+        return left;
+    }
+    return right;
+}
+
+// math_gcd returns the non-negative greatest common divisor. gcd(0, 0) is 0.
+public fn math_gcd(int left, int right) -> int {
+    int a = math_abs(left);
+    int b = math_abs(right);
+    while (b != 0) {
+        int remainder = a % b;
+        a = b;
+        b = remainder;
+    }
+    if (a < 0) {
+        return-a;
+    }
+    return a;
+}
+
+// math_lcm returns the least common multiple, or 0 when either value is 0.
+// The product wraps like every other integer operation.
+public fn math_lcm(int left, int right) -> int {
+    if (left == 0 || right == 0) {
+        return 0;
+    }
+    int divisor = math_gcd(left, right);
+    int quotient = left / divisor;
+    int product = quotient * right;
+    if (product < 0) {
+        return-product;
+    }
+    return product;
+}
+
+// math_pow returns base raised to a non-negative exponent by squaring. A
+// negative exponent yields 0, and 0 raised to 0 is 1. Products wrap.
+public fn math_pow(int base, int exponent) -> int {
+    if (exponent < 0) {
+        return 0;
+    }
+    int result = 1;
+    int factor = base;
+    int remaining = exponent;
+    while (remaining > 0) {
+        if (remaining % 2 == 1) {
+            result = result * factor;
+        }
+        factor = factor * factor;
+        remaining = remaining / 2;
+    }
+    return result;
+}
+
+// math_isqrt returns the floor of the square root. A negative value yields 0.
+public fn math_isqrt(int value) -> int {
+    if (value <= 0) {
+        return 0;
+    }
+    int low = 0;
+    int high = value;
+    if (high > 3037000499) {
+        high = 3037000499;
+    }
+    while (low <= high) {
+        int middle = low +(high - low) / 2;
+        if (middle == 0) {
+            low = 1;
+            continue;
+        }
+        if (middle <= value / middle) {
+            low = middle + 1;
+        } else {
+            high = middle - 1;
+        }
+    }
+    return high;
+}
+
+// math_parse_int parses an optional sign followed by decimal digits. Leading
+// and trailing whitespace, empty text, non-digits, and values outside the
+// signed 64-bit range are deterministic failures.
+public fn math_parse_int(string text) -> MathParseResult {
+    int size = length(text);
+    if (size == 0) {
+        return MathParseResult.Failed {
+            position = 1,
+            message = "empty integer"
+        };
+    }
+    bool negative = false;
+    int index = 0;
+    int first = text[0];
+    if (first == 43 || first == 45) {
+        negative = first == 45;
+        index = 1;
+        if (index >= size) {
+            return MathParseResult.Failed {
+                position = 2,
+                message = "expected a digit after the sign"
+            };
+        }
+    }
+    int limit = -9223372036854775807 - 1;
+    int value = 0;
+    while (index < size) {
+        int character = text[index];
+        if (character < 48 || character > 57) {
+            return MathParseResult.Failed {
+                position = index + 1,
+                message = "expected a digit"
+            };
+        }
+        int digit = character - 48;
+        if (value <(limit + digit) / 10) {
+            return MathParseResult.Failed {
+                position = index + 1,
+                message = "integer out of range"
+            };
+        }
+        value = value * 10 - digit;
+        index++;
+    }
+    if (!negative) {
+        if (value == limit) {
+            return MathParseResult.Failed {
+                position = 1,
+                message = "integer out of range"
+            };
+        }
+        return MathParseResult.Ok {
+            value = -value
+        };
+    }
+    return MathParseResult.Ok {
+        value = value
+    };
+}
+
+// math_parse_int_or returns the parsed value, or fallback when parsing fails.
+public fn math_parse_int_or(string text, int fallback) -> int {
+    match (math_parse_int(text)) {
+        Ok(value) {
+            return value;
+        }
+        Failed(position, message) {
+            return fallback;
+        }
+    }
+}

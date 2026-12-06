@@ -1,0 +1,15 @@
+=== literal pool ===
+static const pcy_string pcy_literal_1 = { 1, "a" };
+
+=== functions ===
+void pcy_fn_main(void) {
+    pcy_s_Point * pcy_var_p = pcy_new_Point(1, 2);
+    ((pcy_var_p)->pcy_f_x = (pcy_var_p)->pcy_f_y);
+    pcy_array * pcy_var_values = pcy_rt_array_literal(3, sizeof(int64_t), (const void *)(int64_t[]){1, 2, 3});
+    pcy_rt_i64_add_assign(&((*((int64_t *)pcy_rt_array_at(pcy_var_values, 0)))), 2);
+    pcy_map * pcy_var_counts = pcy_rt_map_new(sizeof(int64_t));
+    pcy_rt_map_set(pcy_var_counts, (&pcy_literal_1), &(int64_t){ 1 });
+    pcy_rt_i64_add_assign(&((*((int64_t *)pcy_rt_map_at(pcy_var_counts, (&pcy_literal_1))))), 2);
+    (pcy_rt_print_int((pcy_var_p)->pcy_f_x), pcy_rt_print_space(), pcy_rt_print_int((*((int64_t *)pcy_rt_array_at(pcy_var_values, 0)))), pcy_rt_print_space(), pcy_rt_print_int((*((int64_t *)pcy_rt_map_at(pcy_var_counts, (&pcy_literal_1))))), pcy_rt_print_space(), pcy_rt_print_int(pcy_rt_array_length(pcy_var_values)), pcy_rt_print_newline());
+}
+

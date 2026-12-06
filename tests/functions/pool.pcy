@@ -1,0 +1,4 @@
+fn main() {
+    print("second", "first", "second");
+    print("third", "first");
+}

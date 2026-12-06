@@ -1,0 +1,29 @@
+expr 2 12 binary pcy_rt_i64_mul(pcy_var_value, 2)
+expr 2 12 ident pcy_var_value
+expr 2 20 int 2
+expr 6 12 binary pcy_rt_i64_add(pcy_var_left, pcy_var_right)
+expr 6 12 ident pcy_var_left
+expr 6 19 ident pcy_var_right
+expr 10 13 call pcy_fn_twice(2)
+expr 10 13 ident pcy_var_twice
+expr 10 19 int 2
+expr 11 13 call pcy_fn_add(pcy_fn_twice(1), pcy_fn_add(2, 3))
+expr 11 13 ident pcy_var_add
+expr 11 17 call pcy_fn_twice(1)
+expr 11 17 ident pcy_var_twice
+expr 11 23 int 1
+expr 11 27 call pcy_fn_add(2, 3)
+expr 11 27 ident pcy_var_add
+expr 11 31 int 2
+expr 11 34 int 3
+expr 12 5 call (pcy_rt_print_int(pcy_var_a), pcy_rt_print_space(), pcy_rt_print_int(pcy_var_b), pcy_rt_print_space(), pcy_rt_print_int(pcy_fn_twice(pcy_fn_add(pcy_var_a, pcy_var_b))), pcy_rt_print_newline())
+expr 12 5 ident pcy_var_print
+expr 12 11 ident pcy_var_a
+expr 12 14 ident pcy_var_b
+expr 12 17 call pcy_fn_twice(pcy_fn_add(pcy_var_a, pcy_var_b))
+expr 12 17 ident pcy_var_twice
+expr 12 23 call pcy_fn_add(pcy_var_a, pcy_var_b)
+expr 12 23 ident pcy_var_add
+expr 12 27 ident pcy_var_a
+expr 12 30 ident pcy_var_b
+=== literal pool ===

@@ -1,0 +1,31 @@
+struct Point {
+    int x;
+    int y;
+}
+
+union Value {
+    Number {
+        int number;
+    }
+    Empty
+}
+
+fn main() {
+    Point point = Point { x = 1, y = 2 };
+    int member = point.x;
+    Value value = Value.Number { number = 3 };
+    int[] array = new int[2];
+    array[0] = member;
+    array[0] += 1;
+    map[string]int table = new map[string]int;
+    table["a"] = array[0];
+    string text = "literal" + " pool";
+    match (value) {
+        Number(number) {
+            print(number, text);
+        }
+        Empty {
+            print(text);
+        }
+    }
+}

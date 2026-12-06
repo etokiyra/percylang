@@ -1,0 +1,4 @@
+import "std/probe.pcy";
+
+fn main() {
+}

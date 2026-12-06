@@ -1,0 +1,31 @@
+program
+  fn 1 1 default main
+    ret-none
+    block 1 11
+      var 2 5 values
+        type-map 2 5
+          type-name 2 9 string
+          type-name 2 16 int
+        present
+          new-map 2 29
+            type-map 2 33
+              type-name 2 37 string
+              type-name 2 44 int
+      expr-stmt 3 5
+        assign 3 5 3 17 =
+          index 3 5 3 11
+            ident 3 5 values
+            string 3 12 "a"
+          int 3 19 1
+      expr-stmt 4 5
+        assign 4 5 4 17 +=
+          index 4 5 4 11
+            ident 4 5 values
+            string 4 12 "a"
+          int 4 20 2
+      expr-stmt 5 5
+        call 5 5 5 10
+          ident 5 5 print
+          index 5 11 5 17
+            ident 5 11 values
+            string 5 18 "a"

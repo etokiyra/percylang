@@ -1,0 +1,16 @@
+empty 0 true false false
+empty values []
+add true true true false
+size 3 false true false
+remove true false 2
+letters [a,c]
+union [a,b,c,d,e]
+intersection [c,d]
+difference [a,b]
+left after [a,b,c,d]
+right after [c,d,e]
+copy [b,c,d,z]
+left unchanged [a,b,c,d]
+equal false true
+subset true false
+empty subset true false true

@@ -6,6 +6,9 @@
 // native backend. Host names resolve through DNS A records; literals and
 // "localhost" skip the resolver.
 
+import "clock.pcy";
+import "platform.pcy";
+
 public union NetConnectResult {
     Ok { int socket; }
     Failed { string message; }
@@ -102,30 +105,9 @@ fn net_read_u16(byte[] bytes, int offset) -> int {
     return int_from_byte(bytes[offset]) * 256 + int_from_byte(bytes[offset + 1]);
 }
 
-// net_read_u64_le reads a little-endian 64-bit field from bytes.
-fn net_read_u64_le(byte[] bytes, int offset) -> int {
-    int value = 0;
-    int unit = 1;
-    int index = 0;
-    while (index < 8) {
-        value += int_from_byte(bytes[offset + index]) * unit;
-        unit = unit * 256;
-        index++;
-    }
-    return value;
-}
-
-// net_now_millis reads CLOCK_MONOTONIC in milliseconds. It returns -1 when the
-// clock is unavailable.
+// net_now_millis reads CLOCK_MONOTONIC in milliseconds through std/clock.
 public fn net_now_millis() -> int {
-    byte[] timespec = new byte[16];
-    int result = syscall(228, 1, address_of(timespec), 0, 0, 0, 0); // clock_gettime
-    if (result < 0) {
-        return -1;
-    }
-    int seconds = net_read_u64_le(timespec, 0);
-    int nanoseconds = net_read_u64_le(timespec, 8);
-    return seconds * 1000 + nanoseconds / 1000000;
+    return clock_now_millis();
 }
 
 // net_env_millis reads a positive millisecond setting from the environment.
@@ -296,11 +278,11 @@ fn net_poll(int descriptor, int events, int milliseconds) -> int {
     pollfd[2] = byte_from_int((value / 65536) & 255);
     pollfd[3] = byte_from_int((value / 16777216) & 255);
     net_write_u16_le(pollfd, 4, events);
-    return syscall(7, address_of(pollfd), 1, milliseconds, 0, 0, 0);
+    return syscall(linux_poll(), address_of(pollfd), 1, milliseconds, 0, 0, 0);
 }
 
 fn net_poll_read(int descriptor, int milliseconds) -> int {
-    return net_poll(descriptor, 1, milliseconds); // POLLIN
+    return net_poll(descriptor, linux_pollin(), milliseconds); // POLLIN
 }
 
 fn net_poll_write(int descriptor, int milliseconds) -> int {
@@ -377,33 +359,33 @@ public fn resolve_a(string host) -> ResolveResult {
     resolver[2] = byte_from_int((port / 256) & 255);
     resolver[3] = byte_from_int(port & 255);
 
-    int descriptor = syscall(41, 2, 2, 0, 0, 0, 0); // socket(AF_INET, SOCK_DGRAM, 0)
+    int descriptor = syscall(linux_socket(), linux_af_inet(), linux_sock_dgram(), 0, 0, 0, 0); // socket(AF_INET, SOCK_DGRAM, 0)
     if (descriptor < 0) {
         return ResolveResult.Failed { message = "dns socket: " + net_errno_text(-descriptor) };
     }
-    int connected = syscall(42, descriptor, address_of(resolver), 16, 0, 0, 0);
+    int connected = syscall(linux_connect(), descriptor, address_of(resolver), 16, 0, 0, 0);
     if (connected < 0) {
-        syscall(3, descriptor, 0, 0, 0, 0, 0);
+        syscall(linux_close(), descriptor, 0, 0, 0, 0, 0);
         return ResolveResult.Failed { message = "dns connect: " + net_errno_text(-connected) };
     }
-    int sent = syscall(1, descriptor, address_of(query), query_size, 0, 0, 0);
+    int sent = syscall(linux_write(), descriptor, address_of(query), query_size, 0, 0, 0);
     if (sent != query_size) {
-        syscall(3, descriptor, 0, 0, 0, 0, 0);
+        syscall(linux_close(), descriptor, 0, 0, 0, 0, 0);
         return ResolveResult.Failed { message = "dns query could not be sent" };
     }
     int ready = net_poll_read(descriptor, net_env_millis("PERCY_DNS_TIMEOUT_MS", 2000));
     if (ready == 0) {
-        syscall(3, descriptor, 0, 0, 0, 0, 0);
+        syscall(linux_close(), descriptor, 0, 0, 0, 0, 0);
         return ResolveResult.Failed { message = "dns query timed out" };
     }
     if (ready < 0) {
-        syscall(3, descriptor, 0, 0, 0, 0, 0);
+        syscall(linux_close(), descriptor, 0, 0, 0, 0, 0);
         return ResolveResult.Failed { message = "dns poll: " + net_errno_text(-ready) };
     }
 
     byte[] response = new byte[4096];
-    int received = syscall(0, descriptor, address_of(response), 4096, 0, 0, 0);
-    syscall(3, descriptor, 0, 0, 0, 0, 0);
+    int received = syscall(linux_read(), descriptor, address_of(response), 4096, 0, 0, 0);
+    syscall(linux_close(), descriptor, 0, 0, 0, 0, 0);
     if (received < 12) {
         return ResolveResult.Failed { message = "dns response is truncated" };
     }
@@ -494,15 +476,15 @@ public fn tcp_connect(string host, int port) -> NetConnectResult {
         }
     }
 
-    int descriptor = syscall(41, 2, 1, 0, 0, 0, 0); // socket(AF_INET, SOCK_STREAM, 0)
+    int descriptor = syscall(linux_socket(), linux_af_inet(), linux_sock_stream(), 0, 0, 0, 0); // socket(AF_INET, SOCK_STREAM, 0)
     if (descriptor < 0) {
         return NetConnectResult.Failed {
             message = "socket: " + net_errno_text(-descriptor)
         };
     }
-    int connected = syscall(42, descriptor, address_of(address), 16, 0, 0, 0); // connect
+    int connected = syscall(linux_connect(), descriptor, address_of(address), 16, 0, 0, 0); // connect
     if (connected < 0) {
-        syscall(3, descriptor, 0, 0, 0, 0, 0);
+        syscall(linux_close(), descriptor, 0, 0, 0, 0, 0);
         return NetConnectResult.Failed {
             message = "connect " + host + ":" + net_decimal(port) + ": " +
                 net_errno_text(-connected)
@@ -543,7 +525,7 @@ public fn tcp_send_deadline(int descriptor, string data, int deadline) -> NetWri
                 }
             }
         }
-        int written = syscall(1, descriptor, address_of(data) + total,
+        int written = syscall(linux_write(), descriptor, address_of(data) + total,
             length(data) - total, 0, 0, 0);
         if (written <= 0) {
             if (written < 0) {
@@ -590,7 +572,7 @@ public fn tcp_receive_deadline(int descriptor, int limit, int deadline) -> NetRe
         }
     }
     byte[] buffer = new byte[limit];
-    int count = syscall(0, descriptor, address_of(buffer), limit, 0, 0, 0);
+    int count = syscall(linux_read(), descriptor, address_of(buffer), limit, 0, 0, 0);
     if (count < 0) {
         return NetReadResult.Failed { message = "read: " + net_errno_text(-count) };
     }
@@ -609,5 +591,5 @@ public fn tcp_receive_deadline(int descriptor, int limit, int deadline) -> NetRe
 
 // tcp_close closes a descriptor. It returns 0 on success or a negative errno.
 public fn tcp_close(int descriptor) -> int {
-    return syscall(3, descriptor, 0, 0, 0, 0, 0);
+    return syscall(linux_close(), descriptor, 0, 0, 0, 0, 0);
 }

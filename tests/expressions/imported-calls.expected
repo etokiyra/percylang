@@ -1,0 +1,14 @@
+expr 4 5 call (pcy_rt_print_int(pcy_fn_1_helper(2)), pcy_rt_print_space(), pcy_rt_print_int(pcy_fn_1_helper(pcy_fn_1_helper(1))), pcy_rt_print_newline())
+expr 4 5 ident pcy_var_print
+expr 4 11 call pcy_fn_1_helper(2)
+expr 4 11 ident pcy_var_helper
+expr 4 18 int 2
+expr 4 22 call pcy_fn_1_helper(pcy_fn_1_helper(1))
+expr 4 22 ident pcy_var_helper
+expr 4 29 call pcy_fn_1_helper(1)
+expr 4 29 ident pcy_var_helper
+expr 4 36 int 1
+expr 2 12 binary pcy_rt_i64_add(pcy_var_value, 3)
+expr 2 12 ident pcy_var_value
+expr 2 20 int 3
+=== literal pool ===

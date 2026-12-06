@@ -524,23 +524,27 @@ public fn function_at(NativeScene scene, int index) -> NativeFunction {
 // shape, that the binding carries exactly that shape. Passing Void for expected
 // checks the range alone; call sites use this to accept any-shape operands.
 // On failure it returns the full deterministic message, and "" on success.
-fn require_binding(NativeFunction function, int index, NativeType expected, string context) -> string {
+fn instruction_position(NativeFunction function, int instruction_index) -> string {
+    return "function @" + function.name + ": instruction " + decimal(instruction_index) + ": ";
+}
+
+fn require_binding(NativeFunction function, int index, NativeType expected, int instruction_index, string role) -> string {
     if (index < 0 || index >= function.binding_count) {
-        return context + " binding " + decimal(index) + " is out of range (the function has " + decimal(function.binding_count) + " bindings)";
+        return instruction_position(function, instruction_index) + role + " binding " + decimal(index) + " is out of range (the function has " + decimal(function.binding_count) + " bindings)";
     }
     if (type_size(expected) != 0) {
         NativeType actual = function.binding_types[index];
         if (type_name(actual) != type_name(expected)) {
-            return context + " binding " + decimal(index) + " has " + type_name(actual) + ", expected " + type_name(expected);
+            return instruction_position(function, instruction_index) + role + " binding " + decimal(index) + " has " + type_name(actual) + ", expected " + type_name(expected);
         }
     }
     return "";
 }
 
 // require_label checks one label index against the function's label count.
-fn require_label(NativeFunction function, int label, string context) -> string {
+fn require_label(NativeFunction function, int label, int instruction_index, string role) -> string {
     if (label < 0 || label >= function.label_count) {
-        return context + "label " + decimal(label) + " is out of range (the function defines " + decimal(function.label_count) + " labels)";
+        return instruction_position(function, instruction_index) + role + "label " + decimal(label) + " is out of range (the function defines " + decimal(function.label_count) + " labels)";
     }
     return "";
 }
@@ -592,9 +596,10 @@ fn check_function(NativeScene scene, NativeFunction function) -> string {
         binding++;
     }
 
+    bool[] labels = defined_labels(function);
     int label = 0;
     while (label < function.label_count) {
-        if (!label_defined(function, label)) {
+        if (!labels[label]) {
             return context + "label " + decimal(label) + " is referenced but never defined";
         }
         label++;
@@ -617,21 +622,20 @@ fn check_function(NativeScene scene, NativeFunction function) -> string {
 // order.
 fn check_instruction(NativeScene scene, NativeFunction function, int instruction_index) -> string {
     Instruction instruction = function.instructions[instruction_index];
-    string position = "function @" + function.name + ": instruction " + decimal(instruction_index) + ": ";
     string failure = "";
 
     match (instruction) {
         ConstInt(target, value) {
-            failure = require_binding(function, target, NativeType.Int, position + "target");
+            failure = require_binding(function, target, NativeType.Int, instruction_index, "target");
         }
         ConstBool(target, value) {
-            failure = require_binding(function, target, NativeType.Bool, position + "target");
+            failure = require_binding(function, target, NativeType.Bool, instruction_index, "target");
         }
         ConstRefData(target, blob) {
-            failure = require_binding(function, target, NativeType.Ref, position + "target");
+            failure = require_binding(function, target, NativeType.Ref, instruction_index, "target");
         }
         Copy(target, source) {
-            failure = require_binding(function, source, NativeType.Void, position + "source");
+            failure = require_binding(function, source, NativeType.Void, instruction_index, "source");
             if (length(failure) == 0) {
                 NativeType shape = function.binding_types[source];
                 string source_name = type_name(shape);
@@ -645,194 +649,194 @@ fn check_instruction(NativeScene scene, NativeFunction function, int instruction
                     // and float shapes stay strict.
                     failure = "";
                 } else {
-                    failure = require_binding(function, target, shape, position + "target");
+                    failure = require_binding(function, target, shape, instruction_index, "target");
                 }
             }
         }
         ConstFloat(target, bits) {
-            failure = require_binding(function, target, NativeType.Float, position + "target");
+            failure = require_binding(function, target, NativeType.Float, instruction_index, "target");
         }
         Add(target, left, right) {
-            failure = check_fold(function, target, left, right, position);
+            failure = check_fold(function, target, left, right, instruction_index);
         }
         Subtract(target, left, right) {
-            failure = check_fold(function, target, left, right, position);
+            failure = check_fold(function, target, left, right, instruction_index);
         }
         Multiply(target, left, right) {
-            failure = check_int_pair(function, target, left, right, position);
+            failure = check_int_pair(function, target, left, right, instruction_index);
         }
         WholeDivide(target, left, right) {
-            failure = check_int_pair(function, target, left, right, position);
+            failure = check_int_pair(function, target, left, right, instruction_index);
         }
         WholeRemainder(target, left, right) {
-            failure = check_int_pair(function, target, left, right, position);
+            failure = check_int_pair(function, target, left, right, instruction_index);
         }
         AddFloat(target, left, right) {
-            failure = check_float_pair(function, target, left, right, position);
+            failure = check_float_pair(function, target, left, right, instruction_index);
         }
         SubtractFloat(target, left, right) {
-            failure = check_float_pair(function, target, left, right, position);
+            failure = check_float_pair(function, target, left, right, instruction_index);
         }
         MultiplyFloat(target, left, right) {
-            failure = check_float_pair(function, target, left, right, position);
+            failure = check_float_pair(function, target, left, right, instruction_index);
         }
         DivideFloat(target, left, right) {
-            failure = check_float_pair(function, target, left, right, position);
+            failure = check_float_pair(function, target, left, right, instruction_index);
         }
         Negate(target, value) {
-            failure = require_binding(function, value, NativeType.Int, position + "operand");
+            failure = require_binding(function, value, NativeType.Int, instruction_index, "operand");
             if (length(failure) == 0) {
-                failure = require_binding(function, target, NativeType.Int, position + "target");
+                failure = require_binding(function, target, NativeType.Int, instruction_index, "target");
             }
         }
         BitAnd(target, left, right) {
-            failure = check_int_pair(function, target, left, right, position);
+            failure = check_int_pair(function, target, left, right, instruction_index);
         }
         BitOr(target, left, right) {
-            failure = check_int_pair(function, target, left, right, position);
+            failure = check_int_pair(function, target, left, right, instruction_index);
         }
         BitXor(target, left, right) {
-            failure = check_int_pair(function, target, left, right, position);
+            failure = check_int_pair(function, target, left, right, instruction_index);
         }
         BitNot(target, value) {
-            failure = require_binding(function, value, NativeType.Int, position + "operand");
+            failure = require_binding(function, value, NativeType.Int, instruction_index, "operand");
             if (length(failure) == 0) {
-                failure = require_binding(function, target, NativeType.Int, position + "target");
+                failure = require_binding(function, target, NativeType.Int, instruction_index, "target");
             }
         }
         ShiftLeft(target, left, count) {
-            failure = check_int_pair(function, target, left, count, position);
+            failure = check_int_pair(function, target, left, count, instruction_index);
         }
         ShiftRight(target, left, count) {
-            failure = check_int_pair(function, target, left, count, position);
+            failure = check_int_pair(function, target, left, count, instruction_index);
         }
         NegateFloat(target, value) {
-            failure = require_binding(function, value, NativeType.Float, position + "operand");
+            failure = require_binding(function, value, NativeType.Float, instruction_index, "operand");
             if (length(failure) == 0) {
-                failure = require_binding(function, target, NativeType.Float, position + "target");
+                failure = require_binding(function, target, NativeType.Float, instruction_index, "target");
             }
         }
         Equal(target, left, right) {
-            failure = check_compare(function, target, left, right, position);
+            failure = check_compare(function, target, left, right, instruction_index);
         }
         LessThan(target, left, right) {
-            failure = check_compare(function, target, left, right, position);
+            failure = check_compare(function, target, left, right, instruction_index);
         }
         EqualFloat(target, left, right) {
-            failure = check_float_compare(function, target, left, right, position);
+            failure = check_float_compare(function, target, left, right, instruction_index);
         }
         GreaterFloat(target, left, right) {
-            failure = check_float_compare(function, target, left, right, position);
+            failure = check_float_compare(function, target, left, right, instruction_index);
         }
         LessOrEqualFloat(target, left, right) {
-            failure = check_float_compare(function, target, left, right, position);
+            failure = check_float_compare(function, target, left, right, instruction_index);
         }
         Call(target, callee, arguments, argument_count) {
-            failure = check_call(scene, function, callee, arguments, argument_count, position, true);
+            failure = check_call(scene, function, callee, arguments, argument_count, instruction_index, true);
             if (length(failure) == 0) {
                 NativeFunction target_function = function_at(scene, callee);
-                failure = require_binding(function, target, target_function.result, position + "target");
+                failure = require_binding(function, target, target_function.result, instruction_index, "target");
             }
         }
         CallVoid(callee, arguments, argument_count) {
-            failure = check_call(scene, function, callee, arguments, argument_count, position, false);
+            failure = check_call(scene, function, callee, arguments, argument_count, instruction_index, false);
         }
         RawLoad64(target, address, offset) {
-            failure = require_binding(function, address, NativeType.Void, position + "address");
+            failure = require_binding(function, address, NativeType.Void, instruction_index, "address");
             if (length(failure) == 0) {
                 NativeType address_shape = function.binding_types[address];
                 if (type_size(address_shape) == 0) {
-                    failure = position + "address binding " + decimal(address) + " has no shape";
+                    failure = instruction_position(function, instruction_index) + "address binding " + decimal(address) + " has no shape";
                 }
             }
             if (length(failure) == 0) {
-                failure = require_binding(function, target, NativeType.Void, position + "target");
+                failure = require_binding(function, target, NativeType.Void, instruction_index, "target");
                 if (length(failure) == 0) {
                     NativeType target_shape = function.binding_types[target];
                     if (type_size(target_shape) == 0) {
-                        failure = position + "target binding " + decimal(target) + " has no shape";
+                        failure = instruction_position(function, instruction_index) + "target binding " + decimal(target) + " has no shape";
                     } else if (type_name(target_shape) == type_name(NativeType.Bool) || type_name(target_shape) == type_name(NativeType.Void)) {
-                        failure = position + "target binding " + decimal(target) + " carries " + type_name(target_shape) + ", which cannot hold a raw 8-byte slot";
+                        failure = instruction_position(function, instruction_index) + "target binding " + decimal(target) + " carries " + type_name(target_shape) + ", which cannot hold a raw 8-byte slot";
                     }
                 }
             }
             if (length(failure) == 0 && (offset < 0 || offset > 255)) {
-                failure = position + "offset " + decimal(offset) + " is outside the selector's constant-offset range 0..255";
+                failure = instruction_position(function, instruction_index) + "offset " + decimal(offset) + " is outside the selector's constant-offset range 0..255";
             }
         }
         GetStatic(target, blob, offset) {
-            failure = check_static_slot(scene, blob, offset, position);
+            failure = check_static_slot(scene, blob, offset, function, instruction_index);
             if (length(failure) == 0) {
-                failure = require_binding(function, target, NativeType.Int, position + "target");
+                failure = require_binding(function, target, NativeType.Int, instruction_index, "target");
             }
         }
         SetStatic(blob, offset, value) {
-            failure = check_static_slot(scene, blob, offset, position);
+            failure = check_static_slot(scene, blob, offset, function, instruction_index);
             if (length(failure) == 0) {
-                failure = require_binding(function, value, NativeType.Int, position + "value");
+                failure = require_binding(function, value, NativeType.Int, instruction_index, "value");
             }
         }
         FailOOM {
             failure = "";
         }
         RawStore64(address, offset, value) {
-            failure = check_raw_address(function, address, position + "address");
+            failure = check_raw_address(function, address, instruction_index, "address");
             if (length(failure) == 0) {
-                failure = require_binding(function, value, NativeType.Int, position + "value");
+                failure = require_binding(function, value, NativeType.Int, instruction_index, "value");
             }
             if (length(failure) == 0 && (offset < 0 || offset > 255)) {
-                failure = position + "offset " + decimal(offset) + " is outside the selector's constant-offset range 0..255";
+                failure = instruction_position(function, instruction_index) + "offset " + decimal(offset) + " is outside the selector's constant-offset range 0..255";
             }
         }
         RawLoad8(target, address, offset) {
-            failure = check_raw_address(function, address, position + "address");
+            failure = check_raw_address(function, address, instruction_index, "address");
             if (length(failure) == 0) {
-                failure = require_binding(function, target, NativeType.Int, position + "target");
+                failure = require_binding(function, target, NativeType.Int, instruction_index, "target");
             }
             if (length(failure) == 0 && (offset < 0 || offset > 255)) {
-                failure = position + "offset " + decimal(offset) + " is outside the selector's constant-offset range 0..255";
+                failure = instruction_position(function, instruction_index) + "offset " + decimal(offset) + " is outside the selector's constant-offset range 0..255";
             }
         }
         RawStore8(address, offset, value) {
-            failure = check_raw_address(function, address, position + "address");
+            failure = check_raw_address(function, address, instruction_index, "address");
             if (length(failure) == 0) {
-                failure = require_binding(function, value, NativeType.Int, position + "value");
+                failure = require_binding(function, value, NativeType.Int, instruction_index, "value");
             }
             if (length(failure) == 0 && (offset < 0 || offset > 255)) {
-                failure = position + "offset " + decimal(offset) + " is outside the selector's constant-offset range 0..255";
+                failure = instruction_position(function, instruction_index) + "offset " + decimal(offset) + " is outside the selector's constant-offset range 0..255";
             }
         }
         StackPointer(target) {
-            failure = require_binding(function, target, NativeType.Int, position + "target");
+            failure = require_binding(function, target, NativeType.Int, instruction_index, "target");
         }
         FloatBits(target, value) {
-            failure = require_binding(function, value, NativeType.Float, position + "value");
+            failure = require_binding(function, value, NativeType.Float, instruction_index, "value");
             if (length(failure) == 0) {
-                failure = require_binding(function, target, NativeType.Int, position + "target");
+                failure = require_binding(function, target, NativeType.Int, instruction_index, "target");
             }
         }
         BitsFloat(target, value) {
-            failure = require_binding(function, value, NativeType.Int, position + "value");
+            failure = require_binding(function, value, NativeType.Int, instruction_index, "value");
             if (length(failure) == 0) {
-                failure = require_binding(function, target, NativeType.Float, position + "target");
+                failure = require_binding(function, target, NativeType.Float, instruction_index, "target");
             }
         }
         RawSyscall(target, number, arguments, argument_count) {
-            failure = require_binding(function, number, NativeType.Int, position + "number");
+            failure = require_binding(function, number, NativeType.Int, instruction_index, "number");
             if (length(failure) == 0) {
-                failure = require_binding(function, target, NativeType.Int, position + "target");
+                failure = require_binding(function, target, NativeType.Int, instruction_index, "target");
             }
             if (length(failure) == 0 && argument_count > 6) {
-                failure = position + "a syscall passes at most six arguments, got " + decimal(argument_count);
+                failure = instruction_position(function, instruction_index) + "a syscall passes at most six arguments, got " + decimal(argument_count);
             }
             if (length(failure) == 0) {
                 int index = 0;
                 while (index < argument_count && length(failure) == 0) {
-                    failure = require_binding(function, arguments[index], NativeType.Void, position + "argument " + decimal(index));
+                    failure = require_binding(function, arguments[index], NativeType.Void, instruction_index, "argument " + decimal(index));
                     if (length(failure) == 0) {
                         NativeType shape = function.binding_types[arguments[index]];
                         if (type_size(shape) != 8) {
-                            failure = position + "argument " + decimal(index) + " binding " + decimal(arguments[index]) + " carries " + type_name(shape) + ", which is not an 8-byte register value";
+                            failure = instruction_position(function, instruction_index) + "argument " + decimal(index) + " binding " + decimal(arguments[index]) + " carries " + type_name(shape) + ", which is not an 8-byte register value";
                         }
                     }
                     index++;
@@ -840,29 +844,29 @@ fn check_instruction(NativeScene scene, NativeFunction function, int instruction
             }
         }
         Jump(label) {
-            failure = require_label(function, label, position);
+            failure = require_label(function, label, instruction_index, "");
         }
         Branch(condition, label_true, label_false) {
-            failure = require_binding(function, condition, NativeType.Bool, position + "condition");
+            failure = require_binding(function, condition, NativeType.Bool, instruction_index, "condition");
             if (length(failure) == 0) {
-                failure = require_label(function, label_true, position + "true ");
+                failure = require_label(function, label_true, instruction_index, "true ");
                 if (length(failure) == 0) {
-                    failure = require_label(function, label_false, position + "false ");
+                    failure = require_label(function, label_false, instruction_index, "false ");
                 }
             }
         }
         Label(label) {
-            failure = require_label(function, label, position);
+            failure = require_label(function, label, instruction_index, "");
         }
         Return(value) {
-            failure = require_binding(function, value, function.result, position + "result");
+            failure = require_binding(function, value, function.result, instruction_index, "result");
             if (length(failure) == 0 && type_size(function.result) == 0) {
-                failure = position + "a void function must use ReturnVoid";
+                failure = instruction_position(function, instruction_index) + "a void function must use ReturnVoid";
             }
         }
         ReturnVoid {
             if (type_size(function.result) != 0) {
-                failure = position + "a function returning " + type_name(function.result) + " must use Return";
+                failure = instruction_position(function, instruction_index) + "a function returning " + type_name(function.result) + " must use Return";
             }
         }
     }
@@ -871,25 +875,25 @@ fn check_instruction(NativeScene scene, NativeFunction function, int instruction
 
 // check_int_pair is the integer binary-operation gate: both operands and the
 // target carry int shapes.
-fn check_int_pair(NativeFunction function, int target, int left, int right, string position) -> string {
-    string failure = require_binding(function, left, NativeType.Int, position + "left");
+fn check_int_pair(NativeFunction function, int target, int left, int right, int instruction_index) -> string {
+    string failure = require_binding(function, left, NativeType.Int, instruction_index, "left");
     if (length(failure) != 0) {
         return failure;
     }
-    failure = require_binding(function, right, NativeType.Int, position + "right");
+    failure = require_binding(function, right, NativeType.Int, instruction_index, "right");
     if (length(failure) != 0) {
         return failure;
     }
-    return require_binding(function, target, NativeType.Int, position + "target");
+    return require_binding(function, target, NativeType.Int, instruction_index, "target");
 }
 
 // check_raw_address is the common gate for the raw-address forms: the
 // address binding must carry any real shape, since ints and refs are the
 // same 64-bit value on the machine.
-fn check_raw_address(NativeFunction function, int index, string role) -> string {
-    string failure = require_binding(function, index, NativeType.Void, role);
+fn check_raw_address(NativeFunction function, int index, int instruction_index, string role) -> string {
+    string failure = require_binding(function, index, NativeType.Void, instruction_index, role);
     if (length(failure) == 0 && type_size(function.binding_types[index]) == 0) {
-        return role + " binding " + decimal(index) + " has no shape";
+        return instruction_position(function, instruction_index) + role + " binding " + decimal(index) + " has no shape";
     }
     return "";
 }
@@ -898,77 +902,77 @@ fn check_raw_address(NativeFunction function, int index, string role) -> string 
 // reference folds with byte offsets, which is how the runtime reaches
 // object fields and payload bytes), and the target carries int. Every
 // arithmetic-only form keeps the stricter check_int_pair.
-fn check_fold(NativeFunction function, int target, int left, int right, string position) -> string {
-    string failure = check_raw_address(function, left, position + "left");
+fn check_fold(NativeFunction function, int target, int left, int right, int instruction_index) -> string {
+    string failure = check_raw_address(function, left, instruction_index, "left");
     if (length(failure) != 0) {
         return failure;
     }
-    failure = check_raw_address(function, right, position + "right");
+    failure = check_raw_address(function, right, instruction_index, "right");
     if (length(failure) != 0) {
         return failure;
     }
-    return require_binding(function, target, NativeType.Int, position + "target");
+    return require_binding(function, target, NativeType.Int, instruction_index, "target");
 }
 
 // check_float_pair is the float binary-operation gate: both operands and the
 // target carry float shapes.
-fn check_float_pair(NativeFunction function, int target, int left, int right, string position) -> string {
-    string failure = require_binding(function, left, NativeType.Float, position + "left");
+fn check_float_pair(NativeFunction function, int target, int left, int right, int instruction_index) -> string {
+    string failure = require_binding(function, left, NativeType.Float, instruction_index, "left");
     if (length(failure) != 0) {
         return failure;
     }
-    failure = require_binding(function, right, NativeType.Float, position + "right");
+    failure = require_binding(function, right, NativeType.Float, instruction_index, "right");
     if (length(failure) != 0) {
         return failure;
     }
-    return require_binding(function, target, NativeType.Float, position + "target");
+    return require_binding(function, target, NativeType.Float, instruction_index, "target");
 }
 
 // check_compare is the integer comparison gate: both operands carry int shapes
 // and the target carries bool.
-fn check_compare(NativeFunction function, int target, int left, int right, string position) -> string {
-    string failure = require_binding(function, left, NativeType.Int, position + "left");
+fn check_compare(NativeFunction function, int target, int left, int right, int instruction_index) -> string {
+    string failure = require_binding(function, left, NativeType.Int, instruction_index, "left");
     if (length(failure) != 0) {
         return failure;
     }
-    failure = require_binding(function, right, NativeType.Int, position + "right");
+    failure = require_binding(function, right, NativeType.Int, instruction_index, "right");
     if (length(failure) != 0) {
         return failure;
     }
-    return require_binding(function, target, NativeType.Bool, position + "target");
+    return require_binding(function, target, NativeType.Bool, instruction_index, "target");
 }
 
 // check_float_compare is the float comparison gate: both operands carry
 // float shapes and the target carries bool. The three forms cover every
 // ordered comparison the lowering derives; unordered values make all three
 // false, exactly as the C pipeline's generated comparisons do.
-fn check_float_compare(NativeFunction function, int target, int left, int right, string position) -> string {
-    string failure = require_binding(function, left, NativeType.Float, position + "left");
+fn check_float_compare(NativeFunction function, int target, int left, int right, int instruction_index) -> string {
+    string failure = require_binding(function, left, NativeType.Float, instruction_index, "left");
     if (length(failure) != 0) {
         return failure;
     }
-    failure = require_binding(function, right, NativeType.Float, position + "right");
+    failure = require_binding(function, right, NativeType.Float, instruction_index, "right");
     if (length(failure) != 0) {
         return failure;
     }
-    return require_binding(function, target, NativeType.Bool, position + "target");
+    return require_binding(function, target, NativeType.Bool, instruction_index, "target");
 }
 
 // check_call validates one call against its callee: an in-range function
 // index, the exact argument count, shape agreement between the caller's
 // argument bindings and the callee's parameters, and, through result_expected,
 // the call kind's agreement with the callee's result.
-fn check_call(NativeScene scene, NativeFunction caller, int callee, int[] arguments, int argument_count, string position, bool result_expected) -> string {
+fn check_call(NativeScene scene, NativeFunction caller, int callee, int[] arguments, int argument_count, int instruction_index, bool result_expected) -> string {
     if (callee < 0 || callee >= scene.function_count) {
-        return position + "function " + decimal(callee) + " is out of range (the scene has " + decimal(scene.function_count) + " functions)";
+        return instruction_position(caller, instruction_index) + "function " + decimal(callee) + " is out of range (the scene has " + decimal(scene.function_count) + " functions)";
     }
     NativeFunction target = function_at(scene, callee);
     if (argument_count != target.parameter_count) {
-        return position + "the call passes " + decimal(argument_count) + " arguments, but @" + target.name + " takes " + decimal(target.parameter_count);
+        return instruction_position(caller, instruction_index) + "the call passes " + decimal(argument_count) + " arguments, but @" + target.name + " takes " + decimal(target.parameter_count);
     }
     int index = 0;
     while (index < argument_count) {
-        string argument_failure = require_binding(caller, arguments[index], target.parameter_types[index], position + "argument " + decimal(index));
+        string argument_failure = require_binding(caller, arguments[index], target.parameter_types[index], instruction_index, "argument " + decimal(index));
         if (length(argument_failure) != 0) {
             return argument_failure;
         }
@@ -976,7 +980,7 @@ fn check_call(NativeScene scene, NativeFunction caller, int callee, int[] argume
     }
     bool target_void = type_size(target.result) == 0;
     if (target_void == result_expected) {
-        return position + "@" + target.name + " returns " + type_name(target.result) + ", which does not match this kind of call";
+        return instruction_position(caller, instruction_index) + "@" + target.name + " returns " + type_name(target.result) + ", which does not match this kind of call";
     }
     return "";
 }
@@ -985,25 +989,28 @@ fn check_call(NativeScene scene, NativeFunction caller, int callee, int[] argume
 // raw offset must name eight bytes inside the blob's whole mapped size, which
 // blob_total fixes and the selector's layout fills. SetStatic checks its
 // value shape through require_binding after the slot itself checks.
-fn check_static_slot(NativeScene scene, int blob, int offset, string position) -> string {
+fn check_static_slot(NativeScene scene, int blob, int offset, NativeFunction function, int instruction_index) -> string {
     if (blob < 0 || blob >= scene.blob_count) {
-        return position + "blob " + decimal(blob) + " is out of range (the scene has " + decimal(scene.blob_count) + " blobs)";
+        return instruction_position(function, instruction_index) + "blob " + decimal(blob) + " is out of range (the scene has " + decimal(scene.blob_count) + " blobs)";
     }
     int total = blob_total(scene, blob);
     if (offset < 0 || offset + 8 > total) {
-        return position + "offset " + decimal(offset) + " does not fit blob $blob" + decimal(blob) + "'s " + decimal(total) + " bytes";
+        return instruction_position(function, instruction_index) + "offset " + decimal(offset) + " does not fit blob $blob" + decimal(blob) + "'s " + decimal(total) + " bytes";
     }
     return "";
 }
 
-// label_defined reports whether a Label instruction defines the label.
-fn label_defined(NativeFunction function, int label) -> bool {
+// defined_labels marks every label a Label instruction defines, in one pass.
+// Scanning all instructions once per label made large functions quadratic; the
+// caller still reports the first undefined label with the same message.
+fn defined_labels(NativeFunction function) -> bool[] {
+    bool[] defined = new bool[function.label_count];
     int index = 0;
     while (index < function.instruction_count) {
         match (function.instructions[index]) {
-            Label(defined_label) {
-                if (defined_label == label) {
-                    return true;
+            Label(label) {
+                if (label >= 0 && label < function.label_count) {
+                    defined[label] = true;
                 }
             }
             ConstInt(n, v) {}
@@ -1053,5 +1060,5 @@ fn label_defined(NativeFunction function, int label) -> bool {
         }
         index++;
     }
-    return false;
+    return defined;
 }

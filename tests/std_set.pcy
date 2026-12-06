@@ -1,0 +1,54 @@
+import "std/set.pcy";
+
+fn show_members(string label, string[] values) {
+    string text = "";
+    int index = 0;
+    while (index < length(values)) {
+        if (index > 0) {
+            text += ",";
+        }
+        text += values[index];
+        index++;
+    }
+    print(label, "[" + text + "]");
+}
+
+fn main() {
+    map[string]bool empty = new map[string]bool;
+    print("empty", set_size(empty), set_is_empty(empty), set_contains(empty, "a"), set_remove(empty, "a"));
+    show_members("empty values", set_sorted_values(empty));
+
+    map[string]bool letters = new map[string]bool;
+    print("add", set_add(letters, "a"), set_add(letters, "b"), set_add(letters, "c"), set_add(letters, "b"));
+    print("size", set_size(letters), set_is_empty(letters), set_contains(letters, "a"), set_contains(letters, "z"));
+
+    print("remove", set_remove(letters, "b"), set_remove(letters, "b"), set_size(letters));
+    show_members("letters", set_sorted_values(letters));
+
+    map[string]bool left = new map[string]bool;
+    set_add(left, "a");
+    set_add(left, "b");
+    set_add(left, "c");
+    set_add(left, "d");
+    map[string]bool right = new map[string]bool;
+    set_add(right, "c");
+    set_add(right, "d");
+    set_add(right, "e");
+
+    show_members("union", set_sorted_values(set_union(left, right)));
+    show_members("intersection", set_sorted_values(set_intersection(left, right)));
+    show_members("difference", set_sorted_values(set_difference(left, right)));
+    show_members("left after", set_sorted_values(left));
+    show_members("right after", set_sorted_values(right));
+
+    map[string]bool copied = set_copy(left);
+    set_add(copied, "z");
+    set_remove(copied, "a");
+    show_members("copy", set_sorted_values(copied));
+    show_members("left unchanged", set_sorted_values(left));
+
+    print("equal", set_equal(left, copied), set_equal(left, set_copy(left)));
+    print("subset", set_is_subset(set_intersection(left, right), left), set_is_subset(left, right));
+    map[string]bool none = new map[string]bool;
+    print("empty subset", set_is_subset(none, left), set_is_subset(left, none), set_equal(none, new map[string]bool));
+}

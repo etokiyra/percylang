@@ -1,0 +1,1 @@
+error %BAD%/typeerror.pcy:2:17: initializer for variable "value": expected int, found string

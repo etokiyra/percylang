@@ -1,0 +1,41 @@
+import "std/time.pcy";
+
+fn show_parse(string label, TimeParseResult result) {
+    match (result) {
+        Ok(epoch) {
+            print(label, epoch, time_format_rfc3339(epoch));
+        }
+        Failed(position, message) {
+            print(label + " failed", position, message);
+        }
+    }
+}
+
+fn main() {
+    print("format", time_format_rfc3339(0));
+    print("format", time_format_rfc3339(946684800));
+    print("format", time_format_rfc3339(-1));
+    print("format", time_format_rfc3339(1700000000));
+
+    show_parse("epoch", time_parse_rfc3339("1970-01-01T00:00:00Z"));
+    show_parse("utc", time_parse_rfc3339("2000-01-01T00:00:00Z"));
+    show_parse("east", time_parse_rfc3339("2000-01-01T01:00:00+01:00"));
+    show_parse("west", time_parse_rfc3339("1999-12-31T23:00:00-01:00"));
+    show_parse("leap day", time_parse_rfc3339("2024-02-29T12:34:56Z"));
+    show_parse("lowercase", time_parse_rfc3339("1970-01-01t00:00:00z"));
+    show_parse("fraction", time_parse_rfc3339("1970-01-01T00:00:00.250Z"));
+
+    show_parse("empty", time_parse_rfc3339(""));
+    show_parse("missing zone", time_parse_rfc3339("1970-01-01T00:00:00"));
+    show_parse("bad month", time_parse_rfc3339("1970-13-01T00:00:00Z"));
+    show_parse("bad day", time_parse_rfc3339("1970-02-30T00:00:00Z"));
+    show_parse("bad hour", time_parse_rfc3339("1970-01-01T24:00:00Z"));
+    show_parse("bad separator", time_parse_rfc3339("1970-01-01X00:00:00Z"));
+    show_parse("bad offset", time_parse_rfc3339("1970-01-01T00:00:00+25:00"));
+    show_parse("trailing", time_parse_rfc3339("1970-01-01T00:00:00Zx"));
+    show_parse("empty fraction", time_parse_rfc3339("1970-01-01T00:00:00.Z"));
+
+    int first = time_now_millis();
+    int second = time_now_millis();
+    print("clock", first >= 0, second >= first);
+}

@@ -7,8 +7,8 @@ package main
 // tests/modules, its outputs are static, and it builds itself with a native
 // stage fixpoint.
 //
-// Building the purr under test still uses the Go bootstrap (the frozen stage-1
-// tool); everything the test *runs* uses the copied purr and the built
+// The toolchain under test is the checked-in native seed, so no Go pipeline
+// runs at all; everything the test *runs* uses the copied purr and the built
 // programs only.
 
 import (
@@ -22,7 +22,7 @@ import (
 
 func TestPercyPurrZeroDependency(t *testing.T) {
 	requireToolchain(t)
-	bootstrapBuilt := buildPurrPcyWithGo(t)
+	bootstrapBuilt := nativeSeedToolchain(t)
 
 	tools := t.TempDir()
 	installed := filepath.Join(tools, "purr")

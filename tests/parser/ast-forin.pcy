@@ -1,0 +1,6 @@
+fn main() {
+    int[] values = new int[3];
+    for (int value in values) {
+        print(value);
+    }
+}

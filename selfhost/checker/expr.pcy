@@ -13,7 +13,6 @@ import "../lexer/tokens.pcy";
 import "../parser/ast.pcy";
 import "model.pcy";
 import "state.pcy";
-
 // check_expr checks an expression, returns its type, and records it.
 public fn check_expr(Checker checker, Expr expression, Scope scope) -> TypeResult {
     TypeResult result = check_expression(checker, expression, scope);
@@ -35,16 +34,24 @@ fn check_expression(Checker checker, Expr expression, Scope scope) -> TypeResult
                     error = error_at(checker, ErrorKind.InvalidExpression, position_of_token(token), "integer literal out of range")
                 };
             }
-            return TypeResult.Ok { type = primitive_type(TypeKind.Int, "int") };
+            return TypeResult.Ok {
+                type = primitive_type(TypeKind.Int, "int")
+            };
         }
         Float(node_id, token) {
-            return TypeResult.Ok { type = primitive_type(TypeKind.Float, "float") };
+            return TypeResult.Ok {
+                type = primitive_type(TypeKind.Float, "float")
+            };
         }
         String(node_id, token) {
-            return TypeResult.Ok { type = primitive_type(TypeKind.String, "string") };
+            return TypeResult.Ok {
+                type = primitive_type(TypeKind.String, "string")
+            };
         }
         Boolean(node_id, token, value) {
-            return TypeResult.Ok { type = primitive_type(TypeKind.Bool, "bool") };
+            return TypeResult.Ok {
+                type = primitive_type(TypeKind.Bool, "bool")
+            };
         }
         Unary(node_id, operator, operand, postfix) {
             return check_unary(checker, operator, operand, scope);
@@ -85,7 +92,9 @@ fn check_identifier(Checker checker, int node_id, Token token, Scope scope) -> T
     match (lookup_scope(scope, token.text)) {
         Present(symbol) {
             record_expression_symbol(checker, node_id, symbol);
-            return TypeResult.Ok { type = symbol.type };
+            return TypeResult.Ok {
+                type = symbol.type
+            };
         }
         Absent {
             // The remaining checks preserve the reference's order: a function, a
@@ -132,23 +141,23 @@ fn check_identifier(Checker checker, int node_id, Token token, Scope scope) -> T
     string candidate = name_candidate(checker, scope, token.text);
     if (candidate != "") {
         return TypeResult.Failed {
-            error = error_at_suggestion(checker, ErrorKind.UndefinedName,
-                position_of_token(token), length(token.text),
-                "undefined name " + quoted(token.text), candidate)
+            error = error_at_suggestion(checker, ErrorKind.UndefinedName, position_of_token(token), length(token.text), "undefined name " + quoted(token.text), candidate)
         };
     }
     return TypeResult.Failed {
-        error = error_at_span(checker, ErrorKind.UndefinedName,
-            position_of_token(token), length(token.text),
-            "undefined name " + quoted(token.text))
+        error = error_at_span(checker, ErrorKind.UndefinedName, position_of_token(token), length(token.text), "undefined name " + quoted(token.text))
     };
 }
 
 // has_function reports whether a user-defined function is visible by name.
 fn has_function(Checker checker, string name) -> bool {
     match (lookup_function(checker, name)) {
-        Present(function) { return true; }
-        Absent { return false; }
+        Present(function) {
+            return true;
+        }
+        Absent {
+            return false;
+        }
     }
 }
 
@@ -165,7 +174,9 @@ fn check_unary(Checker checker, Token operator, Expr operand, Scope scope) -> Ty
                 error = error_at(checker, ErrorKind.InvalidOperator, position_of_token(operator), "operator '-' requires a numeric operand, found " + type_string(operand_type))
             };
         }
-        return TypeResult.Ok { type = operand_type };
+        return TypeResult.Ok {
+            type = operand_type
+        };
     }
 
     if (operator.text == "!") {
@@ -179,7 +190,9 @@ fn check_unary(Checker checker, Token operator, Expr operand, Scope scope) -> Ty
                 error = error_at(checker, ErrorKind.InvalidOperator, position_of_token(operator), "operator '!' requires a bool operand, found " + type_string(operand_type))
             };
         }
-        return TypeResult.Ok { type = primitive_type(TypeKind.Bool, "bool") };
+        return TypeResult.Ok {
+            type = primitive_type(TypeKind.Bool, "bool")
+        };
     }
 
     if (operator.text == "~") {
@@ -193,7 +206,9 @@ fn check_unary(Checker checker, Token operator, Expr operand, Scope scope) -> Ty
                 error = error_at(checker, ErrorKind.InvalidOperator, position_of_token(operator), "operator '~' requires an int operand, found " + type_string(operand_type))
             };
         }
-        return TypeResult.Ok { type = primitive_type(TypeKind.Int, "int") };
+        return TypeResult.Ok {
+            type = primitive_type(TypeKind.Int, "int")
+        };
     }
 
     // "++" and "--": the operand must be an assignable numeric location.
@@ -207,7 +222,9 @@ fn check_unary(Checker checker, Token operator, Expr operand, Scope scope) -> Ty
             error = error_at(checker, ErrorKind.InvalidAssignment, position_of_token(operator), "operator " + quoted(operator.text) + " requires a numeric variable or field, found " + type_string(operand_type))
         };
     }
-    return TypeResult.Ok { type = operand_type };
+    return TypeResult.Ok {
+        type = operand_type
+    };
 }
 
 // check_binary checks a binary operation.
@@ -259,7 +276,9 @@ fn check_arithmetic(Checker checker, string operator, Type left, Type right, Pos
         };
     }
     if (operator == "+" && left.kind == TypeKind.String) {
-        return TypeResult.Ok { type = primitive_type(TypeKind.String, "string") };
+        return TypeResult.Ok {
+            type = primitive_type(TypeKind.String, "string")
+        };
     }
     if (operator == "%") {
         if (left.kind != TypeKind.Int) {
@@ -267,14 +286,18 @@ fn check_arithmetic(Checker checker, string operator, Type left, Type right, Pos
                 error = error_at(checker, ErrorKind.InvalidOperator, at, "operator '%' requires int operands, found " + type_string(left))
             };
         }
-        return TypeResult.Ok { type = primitive_type(TypeKind.Int, "int") };
+        return TypeResult.Ok {
+            type = primitive_type(TypeKind.Int, "int")
+        };
     }
     if (!is_numeric(left)) {
         return TypeResult.Failed {
             error = error_at(checker, ErrorKind.InvalidOperator, at, "operator " + quoted(operator) + " requires numeric operands, found " + type_string(left))
         };
     }
-    return TypeResult.Ok { type = left };
+    return TypeResult.Ok {
+        type = left
+    };
 }
 
 // check_int_binary checks "&", "|", "^", "<<", and ">>". Both operands must be
@@ -295,7 +318,9 @@ fn check_int_binary(Checker checker, string operator, Type left, Type right, Pos
             error = error_at(checker, ErrorKind.InvalidOperator, at, "operator " + quoted(operator) + " requires int operands, found " + type_string(left))
         };
     }
-    return TypeResult.Ok { type = primitive_type(TypeKind.Int, "int") };
+    return TypeResult.Ok {
+        type = primitive_type(TypeKind.Int, "int")
+    };
 }
 
 // check_relational checks "<", "<=", ">", and ">=". The operands must be the
@@ -312,14 +337,18 @@ fn check_relational(Checker checker, string operator, Type left, Type right, Pos
         };
     }
     if (left.kind == TypeKind.Byte) {
-        return TypeResult.Ok { type = primitive_type(TypeKind.Bool, "bool") };
+        return TypeResult.Ok {
+            type = primitive_type(TypeKind.Bool, "bool")
+        };
     }
     if (!is_numeric(left)) {
         return TypeResult.Failed {
             error = error_at(checker, ErrorKind.InvalidOperator, at, "operator " + quoted(operator) + " requires numeric operands, found " + type_string(left))
         };
     }
-    return TypeResult.Ok { type = primitive_type(TypeKind.Bool, "bool") };
+    return TypeResult.Ok {
+        type = primitive_type(TypeKind.Bool, "bool")
+    };
 }
 
 // check_equality checks "==" and "!=". The operands must be the same primitive
@@ -341,7 +370,9 @@ fn check_equality(Checker checker, string operator, Type left, Type right, Posit
             error = error_at(checker, ErrorKind.InvalidOperator, at, "operator " + quoted(operator) + " is not supported for values of type " + type_string(left))
         };
     }
-    return TypeResult.Ok { type = primitive_type(TypeKind.Bool, "bool") };
+    return TypeResult.Ok {
+        type = primitive_type(TypeKind.Bool, "bool")
+    };
 }
 
 // check_logical checks "&&" and "||". Both operands must be bool.
@@ -351,7 +382,9 @@ fn check_logical(Checker checker, string operator, Type left, Type right, Positi
             error = error_at(checker, ErrorKind.InvalidOperator, at, "operator " + quoted(operator) + " requires bool operands, found " + type_string(left) + " and " + type_string(right))
         };
     }
-    return TypeResult.Ok { type = primitive_type(TypeKind.Bool, "bool") };
+    return TypeResult.Ok {
+        type = primitive_type(TypeKind.Bool, "bool")
+    };
 }
 
 // check_assignment checks "=", "+=", and "-=".
@@ -373,12 +406,16 @@ fn check_assignment(Checker checker, Token operator, Expr target, Expr value, Sc
         OptionalError mismatch = require_same_type(checker, ErrorKind.TypeMismatch, value_type, target_type, at, "assignment to " + type_string(target_type));
         match (mismatch) {
             Present(error) {
-                return TypeResult.Failed { error = error };
+                return TypeResult.Failed {
+                    error = error
+                };
             }
             Absent {
             }
         }
-        return TypeResult.Ok { type = target_type };
+        return TypeResult.Ok {
+            type = target_type
+        };
     }
 
     // "+=" and "-=".
@@ -393,14 +430,18 @@ fn check_assignment(Checker checker, Token operator, Expr target, Expr value, Sc
         };
     }
     if (operator.text == "+=" && target_type.kind == TypeKind.String) {
-        return TypeResult.Ok { type = primitive_type(TypeKind.String, "string") };
+        return TypeResult.Ok {
+            type = primitive_type(TypeKind.String, "string")
+        };
     }
     if (!is_numeric(target_type)) {
         return TypeResult.Failed {
             error = error_at(checker, ErrorKind.InvalidOperator, at, "operator " + quoted(operator.text) + " requires numeric operands, found " + type_string(target_type))
         };
     }
-    return TypeResult.Ok { type = target_type };
+    return TypeResult.Ok {
+        type = target_type
+    };
 }
 
 // check_assignable checks that an expression is a mutable l-value and returns its
@@ -432,7 +473,9 @@ fn assignable_type(Checker checker, Expr expression, Scope scope) -> TypeResult 
                             error = error_at(checker, ErrorKind.InvalidAssignment, position_of_token(token), quoted(token.text) + " is not assignable")
                         };
                     }
-                    return TypeResult.Ok { type = symbol.type };
+                    return TypeResult.Ok {
+                        type = symbol.type
+                    };
                 }
             }
         }
@@ -456,18 +499,42 @@ fn assignable_type(Checker checker, Expr expression, Scope scope) -> TypeResult 
             }
             return check_index_operands(checker, bracket, target_type, index, scope);
         }
-        Integer(node_id, token) { return cannot_assign(checker, expression); }
-        Float(node_id, token) { return cannot_assign(checker, expression); }
-        String(node_id, token) { return cannot_assign(checker, expression); }
-        Boolean(node_id, token, value) { return cannot_assign(checker, expression); }
-        Unary(node_id, operator, operand, postfix) { return cannot_assign(checker, expression); }
-        Binary(node_id, operator, left, right) { return cannot_assign(checker, expression); }
-        Assign(node_id, operator, target, value) { return cannot_assign(checker, expression); }
-        Call(node_id, open_paren, callee, arguments, argument_count) { return cannot_assign(checker, expression); }
-        StructLiteral(node_id, type_ref, open_brace, fields, field_count) { return cannot_assign(checker, expression); }
-        VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) { return cannot_assign(checker, expression); }
-        NewArray(node_id, at, element, length, elements, element_count, literal) { return cannot_assign(checker, expression); }
-        NewMap(node_id, at, map_type) { return cannot_assign(checker, expression); }
+        Integer(node_id, token) {
+            return cannot_assign(checker, expression);
+        }
+        Float(node_id, token) {
+            return cannot_assign(checker, expression);
+        }
+        String(node_id, token) {
+            return cannot_assign(checker, expression);
+        }
+        Boolean(node_id, token, value) {
+            return cannot_assign(checker, expression);
+        }
+        Unary(node_id, operator, operand, postfix) {
+            return cannot_assign(checker, expression);
+        }
+        Binary(node_id, operator, left, right) {
+            return cannot_assign(checker, expression);
+        }
+        Assign(node_id, operator, target, value) {
+            return cannot_assign(checker, expression);
+        }
+        Call(node_id, open_paren, callee, arguments, argument_count) {
+            return cannot_assign(checker, expression);
+        }
+        StructLiteral(node_id, type_ref, open_brace, fields, field_count) {
+            return cannot_assign(checker, expression);
+        }
+        VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) {
+            return cannot_assign(checker, expression);
+        }
+        NewArray(node_id, at, element, length, elements, element_count, literal) {
+            return cannot_assign(checker, expression);
+        }
+        NewMap(node_id, at, map_type) {
+            return cannot_assign(checker, expression);
+        }
     }
 }
 
@@ -504,20 +571,34 @@ fn check_member(Checker checker, int member_node_id, Token dot, Expr receiver, T
                 }
             }
         }
-        Integer(node_id, token) { }
-        Float(node_id, token) { }
-        String(node_id, token) { }
-        Boolean(node_id, token, value) { }
-        Unary(node_id, operator, operand, postfix) { }
-        Binary(node_id, operator, left, right) { }
-        Assign(node_id, operator, target, value) { }
-        Call(node_id, open_paren, callee, arguments, argument_count) { }
-        Member(node_id, receiver_dot, receiver_value, receiver_member) { }
-        StructLiteral(node_id, type_ref, open_brace, fields, field_count) { }
-        VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) { }
-        NewArray(node_id, at, element, length, elements, element_count, literal) { }
-        NewMap(node_id, at, map_type) { }
-        Index(node_id, bracket, target, index) { }
+        Integer(node_id, token) {
+        }
+        Float(node_id, token) {
+        }
+        String(node_id, token) {
+        }
+        Boolean(node_id, token, value) {
+        }
+        Unary(node_id, operator, operand, postfix) {
+        }
+        Binary(node_id, operator, left, right) {
+        }
+        Assign(node_id, operator, target, value) {
+        }
+        Call(node_id, open_paren, callee, arguments, argument_count) {
+        }
+        Member(node_id, receiver_dot, receiver_value, receiver_member) {
+        }
+        StructLiteral(node_id, type_ref, open_brace, fields, field_count) {
+        }
+        VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) {
+        }
+        NewArray(node_id, at, element, length, elements, element_count, literal) {
+        }
+        NewMap(node_id, at, map_type) {
+        }
+        Index(node_id, bracket, target, index) {
+        }
     }
 
     TypeResult receiver_result = check_expr(checker, receiver, scope);
@@ -543,7 +624,9 @@ fn resolve_variant_reference(Checker checker, int node_id, Token dot, Token memb
         };
     }
     record_expression_variant(checker, node_id, variant);
-    return TypeResult.Ok { type = named_type };
+    return TypeResult.Ok {
+        type = named_type
+    };
 }
 
 // variant_kind_word names the kind of a variant type for diagnostics.
@@ -607,7 +690,9 @@ fn check_variant_literal(Checker checker, int node_id, TypeRef type_ref, Token v
         OptionalError mismatch = require_same_type(checker, ErrorKind.TypeMismatch, type_value(value_result), definition.type, expr_position(field.value), "field " + quoted(field.name.text) + " of " + union_type.name + "." + variant.name);
         match (mismatch) {
             Present(error) {
-                return TypeResult.Failed { error = error };
+                return TypeResult.Failed {
+                    error = error
+                };
             }
             Absent {
             }
@@ -627,7 +712,9 @@ fn check_variant_literal(Checker checker, int node_id, TypeRef type_ref, Token v
     }
 
     record_expression_variant(checker, node_id, variant);
-    return TypeResult.Ok { type = union_type };
+    return TypeResult.Ok {
+        type = union_type
+    };
 }
 
 // resolve_member resolves a field access on a receiver of the given type.
@@ -659,14 +746,18 @@ fn resolve_member(Checker checker, Token dot, Token member, Type receiver_type) 
             error = error_at(checker, ErrorKind.UndefinedName, at, "struct " + receiver_type.name + " has no field " + quoted(member.text))
         };
     }
-    return TypeResult.Ok { type = info.field_index[member.text].type };
+    return TypeResult.Ok {
+        type = info.field_index[member.text].type
+    };
 }
 
 // check_call checks a function call.
 fn check_call(Checker checker, Token open_paren, Expr callee, Expr[] arguments, int argument_count, Scope scope) -> TypeResult {
     FunctionResult callee_result = resolve_callee(checker, callee, scope);
     if (!function_ok(callee_result)) {
-        return TypeResult.Failed { error = function_error(callee_result) };
+        return TypeResult.Failed {
+            error = function_error(callee_result)
+        };
     }
     Function function = function_value(callee_result);
 
@@ -702,8 +793,15 @@ fn check_call(Checker checker, Token open_paren, Expr callee, Expr[] arguments, 
     }
 
     if (argument_count != function.parameter_count) {
+        string message = "function " + quoted(function.name) + " expects " + decimal(function.parameter_count) + " argument(s), got " + decimal(argument_count);
+        Position declared = function_declaration_position(checker, function);
+        if (declared.line > 0) {
+            return TypeResult.Failed {
+                error = error_at_related(checker, ErrorKind.BadCall, position_of_token(open_paren), 1, message, declared.line, declared.column, length(function.name), "function " + quoted(function.name) + " is declared here")
+            };
+        }
         return TypeResult.Failed {
-            error = error_at(checker, ErrorKind.BadCall, position_of_token(open_paren), "function " + quoted(function.name) + " expects " + decimal(function.parameter_count) + " argument(s), got " + decimal(argument_count))
+            error = error_at(checker, ErrorKind.BadCall, position_of_token(open_paren), message)
         };
     }
 
@@ -717,7 +815,9 @@ fn check_call(Checker checker, Token open_paren, Expr callee, Expr[] arguments, 
         OptionalError mismatch = require_same_type(checker, ErrorKind.TypeMismatch, type_value(argument_result), function.parameter_types[index], expr_position(arguments[index]), context);
         match (mismatch) {
             Present(error) {
-                return TypeResult.Failed { error = error };
+                return TypeResult.Failed {
+                    error = error
+                };
             }
             Absent {
             }
@@ -725,7 +825,9 @@ fn check_call(Checker checker, Token open_paren, Expr callee, Expr[] arguments, 
         index++;
     }
 
-    return TypeResult.Ok { type = function.return_type };
+    return TypeResult.Ok {
+        type = function.return_type
+    };
 }
 
 // resolve_callee resolves the callee of a call expression to a function. The
@@ -745,7 +847,9 @@ fn resolve_callee(Checker checker, Expr callee, Scope scope) -> FunctionResult {
             match (lookup_function(checker, identifier.text)) {
                 Present(function) {
                     record_expression_symbol(checker, node_id, function_symbol(function, position_of_token(identifier)));
-                    return FunctionResult.Ok { function = function };
+                    return FunctionResult.Ok {
+                        function = function
+                    };
                 }
                 Absent {
                 }
@@ -753,7 +857,9 @@ fn resolve_callee(Checker checker, Expr callee, Scope scope) -> FunctionResult {
             match (lookup_runtime_intrinsic(checker, identifier.text)) {
                 Present(function) {
                     record_expression_symbol(checker, node_id, function_symbol(function, position_of_token(identifier)));
-                    return FunctionResult.Ok { function = function };
+                    return FunctionResult.Ok {
+                        function = function
+                    };
                 }
                 Absent {
                 }
@@ -761,7 +867,9 @@ fn resolve_callee(Checker checker, Expr callee, Scope scope) -> FunctionResult {
             if (has(checker.builtins, identifier.text)) {
                 Function builtin = checker.builtins[identifier.text];
                 record_expression_symbol(checker, node_id, function_symbol(builtin, position_of_token(identifier)));
-                return FunctionResult.Ok { function = builtin };
+                return FunctionResult.Ok {
+                    function = builtin
+                };
             }
             match (lookup_type(checker, identifier.text)) {
                 Present(named) {
@@ -793,31 +901,55 @@ fn resolve_callee(Checker checker, Expr callee, Scope scope) -> FunctionResult {
             string candidate = function_name_candidate(checker, identifier.text);
             if (candidate != "") {
                 return FunctionResult.Failed {
-                    error = error_at_suggestion(checker, ErrorKind.UndefinedName,
-                        position_of_token(identifier), length(identifier.text),
-                        "undefined function " + quoted(identifier.text), candidate)
+                    error = error_at_suggestion(checker, ErrorKind.UndefinedName, position_of_token(identifier), length(identifier.text), "undefined function " + quoted(identifier.text), candidate)
                 };
             }
             return FunctionResult.Failed {
-                error = error_at_span(checker, ErrorKind.UndefinedName,
-                    position_of_token(identifier), length(identifier.text),
-                    "undefined function " + quoted(identifier.text))
+                error = error_at_span(checker, ErrorKind.UndefinedName, position_of_token(identifier), length(identifier.text), "undefined function " + quoted(identifier.text))
             };
         }
-        Integer(node_id, token) { return cannot_call(checker, callee); }
-        Float(node_id, token) { return cannot_call(checker, callee); }
-        String(node_id, token) { return cannot_call(checker, callee); }
-        Boolean(node_id, token, value) { return cannot_call(checker, callee); }
-        Unary(node_id, operator, operand, postfix) { return cannot_call(checker, callee); }
-        Binary(node_id, operator, left, right) { return cannot_call(checker, callee); }
-        Assign(node_id, operator, target, value) { return cannot_call(checker, callee); }
-        Call(node_id, open_paren, inner_callee, arguments, argument_count) { return cannot_call(checker, callee); }
-        Member(node_id, dot, receiver, member) { return cannot_call(checker, callee); }
-        StructLiteral(node_id, type_ref, open_brace, fields, field_count) { return cannot_call(checker, callee); }
-        VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) { return cannot_call(checker, callee); }
-        NewArray(node_id, at, element, length, elements, element_count, literal) { return cannot_call(checker, callee); }
-        NewMap(node_id, at, map_type) { return cannot_call(checker, callee); }
-        Index(node_id, bracket, target, index) { return cannot_call(checker, callee); }
+        Integer(node_id, token) {
+            return cannot_call(checker, callee);
+        }
+        Float(node_id, token) {
+            return cannot_call(checker, callee);
+        }
+        String(node_id, token) {
+            return cannot_call(checker, callee);
+        }
+        Boolean(node_id, token, value) {
+            return cannot_call(checker, callee);
+        }
+        Unary(node_id, operator, operand, postfix) {
+            return cannot_call(checker, callee);
+        }
+        Binary(node_id, operator, left, right) {
+            return cannot_call(checker, callee);
+        }
+        Assign(node_id, operator, target, value) {
+            return cannot_call(checker, callee);
+        }
+        Call(node_id, open_paren, inner_callee, arguments, argument_count) {
+            return cannot_call(checker, callee);
+        }
+        Member(node_id, dot, receiver, member) {
+            return cannot_call(checker, callee);
+        }
+        StructLiteral(node_id, type_ref, open_brace, fields, field_count) {
+            return cannot_call(checker, callee);
+        }
+        VariantLiteral(node_id, type_ref, variant, open_brace, fields, field_count) {
+            return cannot_call(checker, callee);
+        }
+        NewArray(node_id, at, element, length, elements, element_count, literal) {
+            return cannot_call(checker, callee);
+        }
+        NewMap(node_id, at, map_type) {
+            return cannot_call(checker, callee);
+        }
+        Index(node_id, bracket, target, index) {
+            return cannot_call(checker, callee);
+        }
     }
 }
 
@@ -828,7 +960,9 @@ fn function_symbol(Function function, Position at) -> Symbol {
         name = function.name,
         kind = SymbolKind.Function,
         type = function.return_type,
-        function = OptionalFunction.Present { function = function },
+        function = OptionalFunction.Present {
+            function = function
+        },
         at = at
     };
 }
@@ -854,9 +988,10 @@ fn check_address_of_call(Checker checker, Token open_paren, Expr[] arguments, in
         return argument_result;
     }
     Type argument_type = type_value(argument_result);
-    if (argument_type.kind == TypeKind.String ||
-        (argument_type.kind == TypeKind.Array && element_of(argument_type).kind == TypeKind.Byte)) {
-        return TypeResult.Ok { type = primitive_type(TypeKind.Int, "int") };
+    if (argument_type.kind == TypeKind.String ||(argument_type.kind == TypeKind.Array && element_of(argument_type).kind == TypeKind.Byte)) {
+        return TypeResult.Ok {
+            type = primitive_type(TypeKind.Int, "int")
+        };
     }
     return TypeResult.Failed {
         error = error_at(checker, ErrorKind.TypeMismatch, expr_position(arguments[0]), "argument 1 of " + quoted(function.name) + " expected byte[] or string, found " + type_string(argument_type))
@@ -882,7 +1017,9 @@ fn check_variadic_call(Checker checker, Token open_paren, Expr[] arguments, int 
         }
         index++;
     }
-    return TypeResult.Ok { type = function.return_type };
+    return TypeResult.Ok {
+        type = function.return_type
+    };
 }
 
 // check_new_array checks an array creation expression, "new Element[length]".
@@ -908,14 +1045,18 @@ fn check_new_array(Checker checker, TypeRef element_ref, Expr length, Expr[] ele
             OptionalError mismatch = require_same_type(checker, ErrorKind.TypeMismatch, type_value(element_value_result), element, expr_position(elements[index]), "array literal element");
             match (mismatch) {
                 Present(error) {
-                    return TypeResult.Failed { error = error };
+                    return TypeResult.Failed {
+                        error = error
+                    };
                 }
                 Absent {
                 }
             }
             index++;
         }
-        return TypeResult.Ok { type = array_type(element) };
+        return TypeResult.Ok {
+            type = array_type(element)
+        };
     }
 
     TypeResult length_result = check_expr(checker, length, scope);
@@ -927,7 +1068,9 @@ fn check_new_array(Checker checker, TypeRef element_ref, Expr length, Expr[] ele
             error = error_at(checker, ErrorKind.TypeMismatch, expr_position(length), "array length must be int, found " + type_string(type_value(length_result)))
         };
     }
-    return TypeResult.Ok { type = array_type(element) };
+    return TypeResult.Ok {
+        type = array_type(element)
+    };
 }
 
 // check_index checks an indexing expression used as a value.
@@ -963,7 +1106,9 @@ fn check_index_operands(Checker checker, Token bracket, Type target_type, Expr i
                 error = error_at(checker, ErrorKind.TypeMismatch, at, "map key must be " + type_string(key_type) + ", found " + type_string(index_type))
             };
         }
-        return TypeResult.Ok { type = value_of(target_type) };
+        return TypeResult.Ok {
+            type = value_of(target_type)
+        };
     }
 
     if (index_type.kind != TypeKind.Int) {
@@ -978,9 +1123,13 @@ fn check_index_operands(Checker checker, Token bracket, Type target_type, Expr i
     }
     if (target_type.kind == TypeKind.String) {
         // A string is indexed by byte and yields the byte's value.
-        return TypeResult.Ok { type = primitive_type(TypeKind.Int, "int") };
+        return TypeResult.Ok {
+            type = primitive_type(TypeKind.Int, "int")
+        };
     }
-    return TypeResult.Ok { type = element_of(target_type) };
+    return TypeResult.Ok {
+        type = element_of(target_type)
+    };
 }
 
 // check_length_call checks a call to the built-in length, which takes exactly one
@@ -1003,7 +1152,9 @@ fn check_length_call(Checker checker, Token open_paren, Expr[] arguments, int ar
             error = error_at(checker, ErrorKind.TypeMismatch, expr_position(arguments[0]), "length expects an array, map, or string, found " + type_string(argument_type))
         };
     }
-    return TypeResult.Ok { type = primitive_type(TypeKind.Int, "int") };
+    return TypeResult.Ok {
+        type = primitive_type(TypeKind.Int, "int")
+    };
 }
 
 // check_map_has_call checks a call to the built-in has, which takes a map and a
@@ -1036,7 +1187,9 @@ fn check_map_has_call(Checker checker, Token open_paren, Expr[] arguments, int a
             error = error_at(checker, ErrorKind.TypeMismatch, expr_position(arguments[1]), "map key must be " + type_string(key_type) + ", found " + type_string(type_value(key_result)))
         };
     }
-    return TypeResult.Ok { type = primitive_type(TypeKind.Bool, "bool") };
+    return TypeResult.Ok {
+        type = primitive_type(TypeKind.Bool, "bool")
+    };
 }
 
 // check_array_slice_call checks the parser's "array[start..end]" lowering. It
@@ -1072,7 +1225,9 @@ fn check_array_slice_call(Checker checker, Token open_paren, Expr[] arguments, i
         }
         index++;
     }
-    return TypeResult.Ok { type = array_type_value };
+    return TypeResult.Ok {
+        type = array_type_value
+    };
 }
 
 // check_iter_items_call checks the parser's for-in collection lowering. An
@@ -1089,10 +1244,14 @@ fn check_iter_items_call(Checker checker, Token open_paren, Expr[] arguments, in
     }
     Type argument = type_value(argument_result);
     if (is_array(argument)) {
-        return TypeResult.Ok { type = argument };
+        return TypeResult.Ok {
+            type = argument
+        };
     }
     if (is_map(argument)) {
-        return TypeResult.Ok { type = array_type(key_of(argument)) };
+        return TypeResult.Ok {
+            type = array_type(key_of(argument))
+        };
     }
     return TypeResult.Failed {
         error = error_at(checker, ErrorKind.TypeMismatch, expr_position(arguments[0]), "for-in requires an array or a map, found " + type_string(argument))
@@ -1127,12 +1286,16 @@ fn check_push_call(Checker checker, Token open_paren, Expr[] arguments, int argu
     OptionalError mismatch = require_same_type(checker, ErrorKind.TypeMismatch, type_value(value_result), element_of(array_type_value), expr_position(arguments[1]), "appended element of " + quoted(function.name));
     match (mismatch) {
         Present(error) {
-            return TypeResult.Failed { error = error };
+            return TypeResult.Failed {
+                error = error
+            };
         }
         Absent {
         }
     }
-    return TypeResult.Ok { type = primitive_type(TypeKind.Int, "int") };
+    return TypeResult.Ok {
+        type = primitive_type(TypeKind.Int, "int")
+    };
 }
 
 // check_substring_call checks a call to the built-in substring, which takes a
@@ -1167,7 +1330,9 @@ fn check_substring_call(Checker checker, Token open_paren, Expr[] arguments, int
         }
         index++;
     }
-    return TypeResult.Ok { type = primitive_type(TypeKind.String, "string") };
+    return TypeResult.Ok {
+        type = primitive_type(TypeKind.String, "string")
+    };
 }
 
 // check_new_map checks map creation, "new map[Key]Value".
@@ -1182,7 +1347,9 @@ fn check_new_map(Checker checker, TypeRef map_ref) -> TypeResult {
             error = error_at(checker, ErrorKind.InvalidType, type_position(map_ref), type_string(resolved) + " is not a map type")
         };
     }
-    return TypeResult.Ok { type = resolved };
+    return TypeResult.Ok {
+        type = resolved
+    };
 }
 
 // check_struct_literal checks a struct literal expression.
@@ -1231,7 +1398,9 @@ fn check_struct_literal(Checker checker, TypeRef type_ref, Token open_brace, Fie
         OptionalError mismatch = require_same_type(checker, ErrorKind.TypeMismatch, type_value(value_result), definition.type, expr_position(field.value), "field " + quoted(field.name.text) + " of " + struct_type.name);
         match (mismatch) {
             Present(error) {
-                return TypeResult.Failed { error = error };
+                return TypeResult.Failed {
+                    error = error
+                };
             }
             Absent {
             }
@@ -1250,7 +1419,9 @@ fn check_struct_literal(Checker checker, TypeRef type_ref, Token open_brace, Fie
         field_index++;
     }
 
-    return TypeResult.Ok { type = struct_type };
+    return TypeResult.Ok {
+        type = struct_type
+    };
 }
 
 // describe_expression renders an expression for use in an error message.

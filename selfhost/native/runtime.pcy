@@ -1,3 +1,5 @@
+import "platform.pcy";
+
 public fn heap_base_offset() -> int {
     return 24;
 }
@@ -245,7 +247,7 @@ fn add_mmap_shell(NativeScene scene) -> int {
     int flags = new_temporary(mmap_function, NativeType.Int);
     push_instruction(mmap_function, Instruction.ConstInt { target = flags, value = 34 });
     int number = new_temporary(mmap_function, NativeType.Int);
-    push_instruction(mmap_function, Instruction.ConstInt { target = number, value = 9 });
+    push_instruction(mmap_function, Instruction.ConstInt { target = number, value = syscall_mmap() });
     int mapping = new_temporary(mmap_function, NativeType.Int);
     int[] arguments = new int[4];
     arguments[0] = zero;
@@ -737,7 +739,7 @@ public fn add_string_print(NativeScene scene, int newline_blob) -> int {
     int data = new_temporary(print_function, NativeType.Ref);
     push_instruction(print_function, Instruction.RawLoad64 { target = data, address = 0, offset = 16 });
     int number = new_temporary(print_function, NativeType.Int);
-    push_instruction(print_function, Instruction.ConstInt { target = number, value = 1 });
+    push_instruction(print_function, Instruction.ConstInt { target = number, value = syscall_write() });
     int[] arguments = new int[3];
     arguments[0] = number;
     arguments[1] = data;
@@ -750,7 +752,7 @@ public fn add_string_print(NativeScene scene, int newline_blob) -> int {
     int tail_data = new_temporary(print_function, NativeType.Ref);
     push_instruction(print_function, Instruction.RawLoad64 { target = tail_data, address = tail, offset = 16 });
     int tail_number = new_temporary(print_function, NativeType.Int);
-    push_instruction(print_function, Instruction.ConstInt { target = tail_number, value = 1 });
+    push_instruction(print_function, Instruction.ConstInt { target = tail_number, value = syscall_write() });
     int[] tail_arguments = new int[3];
     tail_arguments[0] = tail_number;
     tail_arguments[1] = tail_data;
@@ -772,7 +774,7 @@ public fn add_string_print_raw(NativeScene scene) -> int {
     int data = new_temporary(print_function, NativeType.Ref);
     push_instruction(print_function, Instruction.RawLoad64 { target = data, address = 0, offset = 16 });
     int number = new_temporary(print_function, NativeType.Int);
-    push_instruction(print_function, Instruction.ConstInt { target = number, value = 1 });
+    push_instruction(print_function, Instruction.ConstInt { target = number, value = syscall_write() });
     int[] arguments = new int[3];
     arguments[0] = number;
     arguments[1] = data;
@@ -792,7 +794,7 @@ public fn add_write_one(NativeScene scene) -> int {
     NativeFunction writer_function = function_at(scene, writer);
 
     int one = new_temporary(writer_function, NativeType.Int);
-    push_instruction(writer_function, Instruction.ConstInt { target = one, value = 1 });
+    push_instruction(writer_function, Instruction.ConstInt { target = one, value = syscall_write() });
     int data = new_temporary(writer_function, NativeType.Ref);
     push_instruction(writer_function, Instruction.RawLoad64 { target = data, address = 0, offset = 16 });
     int[] arguments = new int[3];
@@ -816,7 +818,7 @@ public fn add_print_newline(NativeScene scene, int newline_blob) -> int {
     int data = new_temporary(tail_function, NativeType.Ref);
     push_instruction(tail_function, Instruction.RawLoad64 { target = data, address = reference, offset = 16 });
     int one = new_temporary(tail_function, NativeType.Int);
-    push_instruction(tail_function, Instruction.ConstInt { target = one, value = 1 });
+    push_instruction(tail_function, Instruction.ConstInt { target = one, value = syscall_write() });
     int[] arguments = new int[3];
     arguments[0] = one;
     arguments[1] = data;
@@ -2164,7 +2166,7 @@ fn add_fail_map_key_shell(NativeScene scene, int prefix_blob, int suffix_blob, i
     suffix_args[1] = suffix;
     push_instruction(h, Instruction.CallVoid { function = write_blob_fd, arguments = suffix_args, argument_count = 2 });
     int exit_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = exit_number, value = 60 });
+    push_instruction(h, Instruction.ConstInt { target = exit_number, value = syscall_exit() });
     int status = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = status, value = 1 });
     int[] exit_args = new int[1];
@@ -2495,7 +2497,7 @@ public fn add_current_directory_shell(NativeScene scene, int alloc, int c_strlen
     int capacity = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = capacity, value = 65536 });
     int number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = number, value = 79 });
+    push_instruction(h, Instruction.ConstInt { target = number, value = syscall_getcwd() });
 
     int[] buffer_args = new int[1];
     buffer_args[0] = capacity;
@@ -2743,11 +2745,11 @@ public fn add_try_read_file_shell(NativeScene scene, int alloc, int copy_bytes, 
     int sixteen = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = sixteen, value = 16 });
     int open_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = open_number, value = 2 });
+    push_instruction(h, Instruction.ConstInt { target = open_number, value = syscall_open() });
     int close_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = close_number, value = 3 });
+    push_instruction(h, Instruction.ConstInt { target = close_number, value = syscall_close() });
     int read_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = read_number, value = 0 });
+    push_instruction(h, Instruction.ConstInt { target = read_number, value = syscall_read() });
 
     int length = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.RawLoad64 { target = length, address = 0, offset = 8 });
@@ -2817,7 +2819,7 @@ public fn add_try_read_file_shell(NativeScene scene, int alloc, int copy_bytes, 
     int stat_data = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.Add { target = stat_data, left = stat_buffer, right = eight });
     int stat_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = stat_number, value = 5 });
+    push_instruction(h, Instruction.ConstInt { target = stat_number, value = syscall_fstat() });
     int[] stat_args = new int[2];
     stat_args[0] = descriptor;
     stat_args[1] = stat_data;
@@ -2965,13 +2967,13 @@ public fn add_read_file_shell(NativeScene scene, int alloc, int c_path, int errn
     int max_size = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = max_size, value = 268435456 });
     int open_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = open_number, value = 2 });
+    push_instruction(h, Instruction.ConstInt { target = open_number, value = syscall_open() });
     int close_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = close_number, value = 3 });
+    push_instruction(h, Instruction.ConstInt { target = close_number, value = syscall_close() });
     int read_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = read_number, value = 0 });
+    push_instruction(h, Instruction.ConstInt { target = read_number, value = syscall_read() });
     int fstat_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = fstat_number, value = 5 });
+    push_instruction(h, Instruction.ConstInt { target = fstat_number, value = syscall_fstat() });
     int stat_size = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = stat_size, value = 144 });
     int type_mask = new_temporary(h, NativeType.Int);
@@ -3234,11 +3236,11 @@ public fn add_try_write_common_shell(NativeScene scene, int alloc, int copy_byte
     int sixteen = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = sixteen, value = 16 });
     int close_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = close_number, value = 3 });
+    push_instruction(h, Instruction.ConstInt { target = close_number, value = syscall_close() });
     int write_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = write_number, value = 1 });
+    push_instruction(h, Instruction.ConstInt { target = write_number, value = syscall_write() });
     int open_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = open_number, value = 2 });
+    push_instruction(h, Instruction.ConstInt { target = open_number, value = syscall_open() });
     int flags = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = flags, value = 577 });
     int mode = new_temporary(h, NativeType.Int);
@@ -3535,7 +3537,7 @@ public fn add_try_create_directory_shell(NativeScene scene, int c_path, int errn
     int mode = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = mode, value = 493 });
     int mkdir_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = mkdir_number, value = 83 });
+    push_instruction(h, Instruction.ConstInt { target = mkdir_number, value = syscall_mkdir() });
 
     int[] path_args = new int[1];
     path_args[0] = 0;
@@ -3592,11 +3594,11 @@ public fn add_try_remove_shell(NativeScene scene, int alloc, int c_path, int err
     int stat_size = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = stat_size, value = 144 });
     int lstat_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = lstat_number, value = 6 });
+    push_instruction(h, Instruction.ConstInt { target = lstat_number, value = syscall_lstat() });
     int rmdir_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = rmdir_number, value = 84 });
+    push_instruction(h, Instruction.ConstInt { target = rmdir_number, value = syscall_rmdir() });
     int unlink_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = unlink_number, value = 87 });
+    push_instruction(h, Instruction.ConstInt { target = unlink_number, value = syscall_unlink() });
     int mask = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = mask, value = 61440 });
     int directory_type = new_temporary(h, NativeType.Int);
@@ -3729,11 +3731,11 @@ public fn add_try_file_info_shell(NativeScene scene, int alloc, int c_path, int 
     int stat_size = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = stat_size, value = 144 });
     int lstat_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = lstat_number, value = 6 });
+    push_instruction(h, Instruction.ConstInt { target = lstat_number, value = syscall_lstat() });
     int stat_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = stat_number, value = 4 });
+    push_instruction(h, Instruction.ConstInt { target = stat_number, value = syscall_stat() });
     int access_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = access_number, value = 21 });
+    push_instruction(h, Instruction.ConstInt { target = access_number, value = syscall_access() });
     int execute = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = execute, value = 1 });
     int mask = new_temporary(h, NativeType.Int);
@@ -4052,13 +4054,13 @@ public fn add_try_list_directory_shell(NativeScene scene, int alloc, int copy_by
     int sixteen = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = sixteen, value = 16 });
     int open_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = open_number, value = 2 });
+    push_instruction(h, Instruction.ConstInt { target = open_number, value = syscall_open() });
     int close_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = close_number, value = 3 });
+    push_instruction(h, Instruction.ConstInt { target = close_number, value = syscall_close() });
     int getdents_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = getdents_number, value = 217 });
+    push_instruction(h, Instruction.ConstInt { target = getdents_number, value = syscall_getdents64() });
     int lseek_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = lseek_number, value = 8 });
+    push_instruction(h, Instruction.ConstInt { target = lseek_number, value = syscall_lseek() });
     int directory_flag = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = directory_flag, value = 65536 });
     int buffer_size = new_temporary(h, NativeType.Int);
@@ -4578,13 +4580,13 @@ public fn add_try_create_temp_directory_shell(NativeScene scene, int alloc, int 
     int mode = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = mode, value = 448 });
     int mkdir_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = mkdir_number, value = 83 });
+    push_instruction(h, Instruction.ConstInt { target = mkdir_number, value = syscall_mkdir() });
     int stat_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = stat_number, value = 4 });
+    push_instruction(h, Instruction.ConstInt { target = stat_number, value = syscall_stat() });
     int getrandom_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = getrandom_number, value = 318 });
+    push_instruction(h, Instruction.ConstInt { target = getrandom_number, value = syscall_getrandom() });
     int umask_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = umask_number, value = 95 });
+    push_instruction(h, Instruction.ConstInt { target = umask_number, value = syscall_umask() });
     int stat_size = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = stat_size, value = 144 });
     int exists_code = new_temporary(h, NativeType.Int);
@@ -4923,21 +4925,21 @@ public fn add_try_run_shell(NativeScene scene, int alloc, int c_path, int errno_
     int thirty_two = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = thirty_two, value = 32 });
     int close_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = close_number, value = 3 });
+    push_instruction(h, Instruction.ConstInt { target = close_number, value = syscall_close() });
     int read_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = read_number, value = 0 });
+    push_instruction(h, Instruction.ConstInt { target = read_number, value = syscall_read() });
     int write_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = write_number, value = 1 });
+    push_instruction(h, Instruction.ConstInt { target = write_number, value = syscall_write() });
     int fork_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = fork_number, value = 57 });
+    push_instruction(h, Instruction.ConstInt { target = fork_number, value = syscall_fork() });
     int execve_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = execve_number, value = 59 });
+    push_instruction(h, Instruction.ConstInt { target = execve_number, value = syscall_execve() });
     int wait4_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = wait4_number, value = 61 });
+    push_instruction(h, Instruction.ConstInt { target = wait4_number, value = syscall_wait4() });
     int pipe2_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = pipe2_number, value = 293 });
+    push_instruction(h, Instruction.ConstInt { target = pipe2_number, value = syscall_pipe2() });
     int exit_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = exit_number, value = 231 });
+    push_instruction(h, Instruction.ConstInt { target = exit_number, value = syscall_exit_group() });
     int cloexec = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = cloexec, value = 524288 });
     int low7 = new_temporary(h, NativeType.Int);
@@ -5482,7 +5484,7 @@ public fn add_read_stream_shell(NativeScene scene, int copy_bytes) -> int {
     int three = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = three, value = 3 });
     int read_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = read_number, value = 0 });
+    push_instruction(h, Instruction.ConstInt { target = read_number, value = syscall_read() });
     int result = new_temporary(h, NativeType.Int);
     int count = new_temporary(h, NativeType.Int);
     int bad = new_temporary(h, NativeType.Bool);
@@ -5560,29 +5562,29 @@ public fn add_try_run_capture_shell(NativeScene scene, int alloc, int copy_bytes
     int scratch_size = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = scratch_size, value = 8192 });
     int close_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = close_number, value = 3 });
+    push_instruction(h, Instruction.ConstInt { target = close_number, value = syscall_close() });
     int read_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = read_number, value = 0 });
+    push_instruction(h, Instruction.ConstInt { target = read_number, value = syscall_read() });
     int write_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = write_number, value = 1 });
+    push_instruction(h, Instruction.ConstInt { target = write_number, value = syscall_write() });
     int open_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = open_number, value = 2 });
+    push_instruction(h, Instruction.ConstInt { target = open_number, value = syscall_open() });
     int dup2_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = dup2_number, value = 33 });
+    push_instruction(h, Instruction.ConstInt { target = dup2_number, value = syscall_dup2() });
     int fork_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = fork_number, value = 57 });
+    push_instruction(h, Instruction.ConstInt { target = fork_number, value = syscall_fork() });
     int execve_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = execve_number, value = 59 });
+    push_instruction(h, Instruction.ConstInt { target = execve_number, value = syscall_execve() });
     int wait4_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = wait4_number, value = 61 });
+    push_instruction(h, Instruction.ConstInt { target = wait4_number, value = syscall_wait4() });
     int pipe2_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = pipe2_number, value = 293 });
+    push_instruction(h, Instruction.ConstInt { target = pipe2_number, value = syscall_pipe2() });
     int poll_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = poll_number, value = 7 });
+    push_instruction(h, Instruction.ConstInt { target = poll_number, value = syscall_poll() });
     int kill_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = kill_number, value = 62 });
+    push_instruction(h, Instruction.ConstInt { target = kill_number, value = syscall_kill() });
     int exit_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = exit_number, value = 231 });
+    push_instruction(h, Instruction.ConstInt { target = exit_number, value = syscall_exit_group() });
     int cloexec = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = cloexec, value = 524288 });
     int null_flags = new_temporary(h, NativeType.Int);
@@ -6663,7 +6665,7 @@ fn add_fail_blob_shell(NativeScene scene, int prefix_blob, int newline_blob, int
     newline_args[1] = newline;
     push_instruction(h, Instruction.CallVoid { function = write_blob_fd, arguments = newline_args, argument_count = 2 });
     int exit_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = exit_number, value = 60 });
+    push_instruction(h, Instruction.ConstInt { target = exit_number, value = syscall_exit() });
     int status = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = status, value = 1 });
     int[] exit_args = new int[1];
@@ -6709,7 +6711,7 @@ fn add_fail_bounds_shell(NativeScene scene, int index_blob, int middle_blob, int
     newline_args[1] = newline;
     push_instruction(h, Instruction.CallVoid { function = write_blob_fd, arguments = newline_args, argument_count = 2 });
     int exit_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = exit_number, value = 60 });
+    push_instruction(h, Instruction.ConstInt { target = exit_number, value = syscall_exit() });
     int status = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = status, value = 1 });
     int[] exit_args = new int[1];
@@ -6745,7 +6747,7 @@ fn add_fail_nul_shell(NativeScene scene, int prefix_blob, int newline_blob, int 
     newline_args[1] = newline;
     push_instruction(h, Instruction.CallVoid { function = write_blob_fd, arguments = newline_args, argument_count = 2 });
     int exit_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = exit_number, value = 60 });
+    push_instruction(h, Instruction.ConstInt { target = exit_number, value = syscall_exit() });
     int status = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = status, value = 1 });
     int[] exit_args = new int[1];
@@ -6791,7 +6793,7 @@ fn add_fail_string_index_shell(NativeScene scene, int prefix_blob, int middle_bl
     newline_args[1] = newline;
     push_instruction(h, Instruction.CallVoid { function = write_blob_fd, arguments = newline_args, argument_count = 2 });
     int exit_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = exit_number, value = 60 });
+    push_instruction(h, Instruction.ConstInt { target = exit_number, value = syscall_exit() });
     int status = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = status, value = 1 });
     int[] exit_args = new int[1];
@@ -6847,7 +6849,7 @@ fn add_fail_substring_shell(NativeScene scene, int prefix_blob, int dots_blob, i
     newline_args[1] = newline;
     push_instruction(h, Instruction.CallVoid { function = write_blob_fd, arguments = newline_args, argument_count = 2 });
     int exit_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = exit_number, value = 60 });
+    push_instruction(h, Instruction.ConstInt { target = exit_number, value = syscall_exit() });
     int status = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = status, value = 1 });
     int[] exit_args = new int[1];
@@ -7015,7 +7017,7 @@ fn add_fail_shift_shell(NativeScene scene, int prefix_blob, int middle_blob, int
     newline_args[1] = newline;
     push_instruction(h, Instruction.CallVoid { function = write_blob_fd, arguments = newline_args, argument_count = 2 });
     int exit_number = new_temporary(h, NativeType.Int);
-    push_instruction(h, Instruction.ConstInt { target = exit_number, value = 60 });
+    push_instruction(h, Instruction.ConstInt { target = exit_number, value = syscall_exit() });
     int status = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.ConstInt { target = status, value = 1 });
     int[] exit_args = new int[1];

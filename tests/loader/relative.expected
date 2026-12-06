@@ -1,0 +1,4 @@
+ok 3
+module 0 %LOADER%/relative/main.pcy
+module 1 %LOADER%/relative/sub/a.pcy
+module 2 %LOADER%/relative/shared.pcy

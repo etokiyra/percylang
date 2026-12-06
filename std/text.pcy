@@ -1,0 +1,134 @@
+// std/text.pcy - fixed-width padding, word wrapping, and case folding.
+//
+// This module is part of the standard library and is licensed MIT, because it
+// is compiled into user programs. Padding and wrapping are byte-oriented, like
+// the language's strings. Case-insensitive comparison folds ASCII letters
+// through std/string and leaves every other byte unchanged, so it is safe for
+// any byte string.
+
+import "string.pcy";
+// text_spaces returns count ASCII spaces.
+fn text_spaces(int count) -> string {
+    string result = "";
+    int index = 0;
+    while (index < count) {
+        result += " ";
+        index++;
+    }
+    return result;
+}
+
+// text_pad_left pads text on the left with spaces until it is width bytes. A
+// text already at least width bytes is returned unchanged.
+public fn text_pad_left(string text, int width) -> string {
+    int size = length(text);
+    if (size >= width) {
+        return text;
+    }
+    return text_spaces(width - size) + text;
+}
+
+// text_pad_right pads text on the right with spaces.
+public fn text_pad_right(string text, int width) -> string {
+    int size = length(text);
+    if (size >= width) {
+        return text;
+    }
+    return text + text_spaces(width - size);
+}
+
+// text_pad_center centers text in width bytes, putting an odd extra space on
+// the right.
+public fn text_pad_center(string text, int width) -> string {
+    int size = length(text);
+    if (size >= width) {
+        return text;
+    }
+    int total = width - size;
+    int left = total / 2;
+    return text_spaces(left) + text + text_spaces(total - left);
+}
+
+// text_equal_ignore_case compares two strings after folding ASCII letters with
+// std/string's to_lower. Non-ASCII bytes are compared unchanged.
+public fn text_equal_ignore_case(string left, string right) -> bool {
+    return to_lower(left) == to_lower(right);
+}
+
+// text_wrap_paragraph wraps one paragraph without explicit newlines: runs of
+// spaces and tabs separate words, words that fit are joined by one space, and
+// a word longer than width is hard-broken into width-byte chunks.
+fn text_wrap_paragraph(string paragraph, int width) -> string {
+    string result = "";
+    string line = "";
+    int index = 0;
+    while (index < length(paragraph)) {
+        while (index < length(paragraph)) {
+            int character = paragraph[index];
+            if (character != 32 && character != 9) {
+                break;
+            }
+            index++;
+        }
+        if (index >= length(paragraph)) {
+            break;
+        }
+        int start = index;
+        while (index < length(paragraph)) {
+            int character = paragraph[index];
+            if (character == 32 || character == 9) {
+                break;
+            }
+            index++;
+        }
+        string word = substring(paragraph, start, index);
+        while (length(word) > width) {
+            if (line != "") {
+                result += line + "\n";
+                line = "";
+            }
+            result += substring(word, 0, width) + "\n";
+            word = substring(word, width, length(word));
+        }
+        if (line == "") {
+            line = word;
+        } else if (length(line) + 1 + length(word) <= width) {
+            line += " " + word;
+        } else {
+            result += line + "\n";
+            line = word;
+        }
+    }
+    return result + line;
+}
+
+// text_wrap wraps each explicit line of text to at most width bytes, joining
+// the wrapped lines with "\n" and keeping empty lines. A width of zero or less
+// returns text unchanged.
+public fn text_wrap(string text, int width) -> string {
+    if (width <= 0) {
+        return text;
+    }
+    string result = "";
+    int start = 0;
+    bool first = true;
+    while (start <= length(text)) {
+        int end = start;
+        while (end < length(text)) {
+            if (text[end] == 10) {
+                break;
+            }
+            end++;
+        }
+        if (!first) {
+            result += "\n";
+        }
+        result += text_wrap_paragraph(substring(text, start, end), width);
+        first = false;
+        if (end >= length(text)) {
+            break;
+        }
+        start = end + 1;
+    }
+    return result;
+}

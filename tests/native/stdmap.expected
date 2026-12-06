@@ -1,0 +1,46 @@
+-1
+1
+-1
+0
+4
+4
+6
+[a] 1
+[b] 2
+[c] 3
+[zero] 0
+--
+0
+0
+0
+--
+[a] 1
+[b] 20
+[c] 30
+--
+2
+1
+[a] 1
+[b] 2
+--
+[a] 1
+[b] 2
+--
+1 9
+none
+first
+none
+blank
+4
+4
+[] blank
+[a] first
+[m] middle
+[z] last
+--
+[k] right
+[x] x
+[y] y
+--
+left
+left copy

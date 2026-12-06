@@ -1,0 +1,28 @@
+null null
+bools true false
+number -42
+text "a\"b\\c\u0001\n\t"
+array [1,"x",true,null,[2]]
+object {"b":1,"a":[true]}
+decode null null
+decode bool true
+decode number -42
+decode text "a\"b\nA"
+decode array [1,true,null,"x"]
+decode object {"a":1,"b":[2,3]}
+decode nested {"a":{"b":[true,null]}}
+empty failed 1 1 expected a value, found end of input
+bad literal failed 1 1 invalid literal
+unterminated string failed 1 5 unterminated string
+bad escape failed 1 5 invalid escape sequence
+surrogate failed 1 8 unicode surrogate escapes are not supported
+leading zero failed 1 2 number has a leading zero
+fraction failed 1 2 fractional and exponent numbers are not supported yet
+exponent failed 1 2 fractional and exponent numbers are not supported yet
+missing colon failed 1 6 expected ':' after an object key
+array comma failed 1 4 expected a value
+object comma failed 1 8 expected a string object key
+trailing failed 1 3 trailing characters after the value
+unterminated object failed 1 7 unterminated object
+unterminated array failed 1 3 unterminated array
+raw newline failed 1 3 control character in string

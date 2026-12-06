@@ -1,0 +1,59 @@
+program
+  fn 1 1 default main
+    ret-none
+    block 1 11
+      var 2 5 value
+        type-name 2 5 int
+        present
+          binary 2 17 2 27 -
+            binary 2 17 2 19 +
+              int 2 17 1
+              binary 2 21 2 23 *
+                int 2 21 2
+                int 2 25 3
+            binary 2 29 2 35 %
+              binary 2 29 2 31 /
+                int 2 29 4
+                int 2 33 5
+              int 2 37 6
+      var 3 5 flag
+        type-name 3 5 bool
+        present
+          binary 3 17 3 33 ||
+            binary 3 17 3 23 &&
+              binary 3 17 3 19 <
+                int 3 17 1
+                int 3 21 2
+              binary 3 26 3 28 <=
+                int 3 26 2
+                int 3 31 3
+            binary 3 36 3 42 &&
+              binary 3 36 3 38 >
+                int 3 36 3
+                int 3 40 4
+              binary 3 45 3 47 >=
+                int 3 45 4
+                int 3 50 5
+      var 4 5 same
+        type-name 4 5 bool
+        present
+          binary 4 17 4 28 &&
+            binary 4 17 4 23 ==
+              ident 4 17 value
+              int 4 26 6
+            binary 4 31 4 37 !=
+              ident 4 31 value
+              int 4 40 7
+      var 5 5 bits
+        type-name 5 5 int
+        present
+          binary 5 17 5 25 |
+            binary 5 17 5 19 <<
+              int 5 17 1
+              int 5 22 3
+            binary 5 28 5 35 ^
+              binary 5 28 5 30 &
+                int 5 28 7
+                int 5 32 5
+              unary 5 37 5 37 ~ prefix
+                int 5 38 2

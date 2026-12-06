@@ -1,0 +1,39 @@
+ok modules 2 types 1 functions 2 bodies 2
+0 module 0 input.txt
+0 visible-type Value Value@0
+0 visible-function describe int(Value@0)
+0 visible-function main void()
+0 decl-union 1 1 Value Value@0 -
+0 typeref 3 9 int - -
+0 typeref 6 9 string - -
+0 decl-fn 11 1 describe - int(Value@0):-
+0 typeref 11 13 Value@0 - -
+0 typeref 11 29 int - -
+0 ident 12 12 Value@0 value@11:13:variable:Value@0 -
+0 ident 14 20 int number@13:16:variable:int -
+0 call 17 20 int - -
+0 ident 17 20 - length@17:20:function:int:int():Length -
+0 ident 17 27 string text@16:14:variable:string -
+0 int 20 20 int - -
+0 decl-fn 25 1 main - void():-
+0 typeref 26 5 Value@0 - -
+0 variant-literal 26 20 Value@0 - Number#0
+0 typeref 26 20 Value@0 - -
+0 int 26 44 int - -
+0 typeref 27 5 Value@0 - -
+0 variant-literal 27 18 Value@0 - Text#1
+0 typeref 27 18 Value@0 - -
+0 string 27 38 string - -
+0 call 28 5 void - -
+0 ident 28 5 - print@28:5:function:void:void():Print -
+0 call 28 11 int - -
+0 ident 28 11 - describe@28:11:function:int:int(Value@0):- -
+0 ident 28 20 Value@0 number@26:5:variable:Value@0 -
+0 call 28 29 int - -
+0 ident 28 29 - describe@28:29:function:int:int(Value@0):- -
+0 ident 28 38 Value@0 text@27:5:variable:Value@0 -
+0 call 28 45 int - -
+0 ident 28 45 - describe@28:45:function:int:int(Value@0):- -
+0 member 28 54 Value@0 - Empty#2
+0 ident 28 54 - - -
+1 module 1 input2.txt

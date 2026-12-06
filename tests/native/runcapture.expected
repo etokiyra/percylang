@@ -1,0 +1,9 @@
+0 16 0
+hello two words
+
+3 2 3
+hi err
+cat 0 0 0
+missing fork/exec /definitely/missing: no such file or directory
+signal 137 0 0
+nul run /bin/sh: stdout contains a NUL byte at offset 1

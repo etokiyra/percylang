@@ -1,0 +1,1 @@
+error Check TypeMismatch input.txt 3 12 match requires an enum or union value, found int

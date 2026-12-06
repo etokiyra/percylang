@@ -1,0 +1,30 @@
+module-prefix 0
+function 0 main
+function 0 helper
+variable p
+struct 0 Point
+field x
+field label
+constructor 0 Point
+argument x
+enum 0 Color
+enum-case 0 Color Red
+enum-case 0 Color Green
+union-tag 0 Value Number
+variant-field Number n
+variant-constructor 0 Value Number
+match-temporary 0
+literal-name 1
+object
+tag-field
+module-prefix 1
+function 0 main
+function 1 make
+function 1 other
+struct 1 Point
+constructor 1 Point
+field x
+struct 0 Item
+struct 1 Item
+constructor 0 Item
+constructor 1 Item

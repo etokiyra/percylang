@@ -1,0 +1,45 @@
+program
+  fn 1 1 default main
+    ret-none
+    block 1 11
+      var 2 5 values
+        type-array 2 5
+          type-name 2 5 int
+        present
+          new-array 2 20
+            type-name 2 24 int
+            int 2 28 3
+      block 3 5
+        var 3 10 __pcy_for_iter_1
+          type-array 3 10
+            type-name 3 10 int
+          present
+            call 3 5 3 5
+              ident 3 5 $iter_items
+              ident 3 23 values
+        for 3 5
+          present
+            var 3 5 __pcy_for_index_1
+              type-name 3 5 int
+              present
+                int 3 5 0
+          present
+            binary 3 5 3 5 <
+              ident 3 5 __pcy_for_index_1
+              call 3 5 3 5
+                ident 3 5 $array_length
+                ident 3 5 __pcy_for_iter_1
+          present
+            unary 3 5 3 5 ++ postfix
+              ident 3 5 __pcy_for_index_1
+          block 3 31
+            var 3 10 value
+              type-name 3 10 int
+              present
+                index 3 5 3 5
+                  ident 3 5 __pcy_for_iter_1
+                  ident 3 5 __pcy_for_index_1
+            expr-stmt 4 9
+              call 4 9 4 14
+                ident 4 9 print
+                ident 4 15 value

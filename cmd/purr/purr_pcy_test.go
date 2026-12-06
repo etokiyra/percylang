@@ -755,7 +755,7 @@ func TestPurrPcyNativeBuild(t *testing.T) {
 // through the shipped native tool, including the installed-home discovery path.
 func TestPurrPcyNativeStandardLibrary(t *testing.T) {
 	requireToolchain(t)
-	purr := buildPurrPcyWithGo(t)
+	purr := nativeSeedToolchain(t)
 	directory := t.TempDir()
 	source := repoPath(t, "..", "..", "tests", "std_string.pcy")
 	expected, err := os.ReadFile(repoPath(t, "..", "..", "tests", "std_string.expected"))

@@ -1,0 +1,10 @@
+=== literal pool ===
+=== functions ===
+void pcy_fn_main(void) {
+    (pcy_rt_print_int(pcy_fn_1_helper(2)), pcy_rt_print_space(), pcy_rt_print_int(pcy_fn_1_helper(pcy_fn_1_helper(1))), pcy_rt_print_newline());
+}
+
+int64_t pcy_fn_1_helper(int64_t pcy_var_value) {
+    return pcy_rt_i64_add(pcy_var_value, 3);
+}
+

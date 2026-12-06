@@ -1,0 +1,33 @@
+program
+  enum 1 1 default Color
+    case 2 5 Red
+    case 3 5 Green
+    case 4 5 Blue
+  fn 7 1 default main
+    ret-none
+    block 7 11
+      var 8 5 c
+        type-name 8 5 Color
+        present
+          member 8 15 8 20 Green
+            ident 8 15 Color
+      match 9 5
+        ident 9 12 c
+        arm 10 9 Red 0
+          block 10 13
+            expr-stmt 11 13
+              call 11 13 11 18
+                ident 11 13 print
+                string 11 19 "red"
+        arm 13 9 Green 0
+          block 13 15
+            expr-stmt 14 13
+              call 14 13 14 18
+                ident 14 13 print
+                string 14 19 "green"
+        arm 16 9 Blue 0
+          block 16 14
+            expr-stmt 17 13
+              call 17 13 17 18
+                ident 17 13 print
+                string 17 19 "blue"

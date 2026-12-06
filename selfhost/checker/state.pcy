@@ -13,7 +13,6 @@
 
 import "../parser/ast.pcy";
 import "model.pcy";
-
 // ErrorKind categorizes a semantic error so that callers can distinguish the
 // kind of problem without matching on message text.
 public enum ErrorKind {
@@ -35,41 +34,59 @@ public enum ErrorKind {
 // the kind, in the same order as the kind's human-readable label.
 public fn error_kind_name(ErrorKind kind) -> string {
     match (kind) {
-        UndefinedName { return "UndefinedName"; }
-        DuplicateDeclaration { return "DuplicateDeclaration"; }
-        InvalidOperator { return "InvalidOperator"; }
-        TypeMismatch { return "TypeMismatch"; }
-        InvalidAssignment { return "InvalidAssignment"; }
-        BadCall { return "BadCall"; }
-        InvalidReturn { return "InvalidReturn"; }
-        InvalidType { return "InvalidType"; }
-        InvalidExpression { return "InvalidExpression"; }
-        PrivateAccess { return "PrivateAccess"; }
-        InvalidLoopControl { return "InvalidLoopControl"; }
+        UndefinedName {
+            return "UndefinedName";
+        }
+        DuplicateDeclaration {
+            return "DuplicateDeclaration";
+        }
+        InvalidOperator {
+            return "InvalidOperator";
+        }
+        TypeMismatch {
+            return "TypeMismatch";
+        }
+        InvalidAssignment {
+            return "InvalidAssignment";
+        }
+        BadCall {
+            return "BadCall";
+        }
+        InvalidReturn {
+            return "InvalidReturn";
+        }
+        InvalidType {
+            return "InvalidType";
+        }
+        InvalidExpression {
+            return "InvalidExpression";
+        }
+        PrivateAccess {
+            return "PrivateAccess";
+        }
+        InvalidLoopControl {
+            return "InvalidLoopControl";
+        }
     }
 }
 
 // CheckError is a semantic error with a source position.
 public struct CheckError {
     ErrorKind kind;
-
     // file is the path of the module the error was found in, mirroring the
     // reference. It is empty when no module is current.
     string file;
 
     int line;
     int column;
-
     // span_length is the number of bytes the diagnostic should underline at
     // line/column; 1 is a single caret.
     int span_length;
 
     string message;
-
     // suggestion, when non-empty, is replacement text for the highlighted
     // span (for example a nearby name for an undefined identifier).
     string suggestion;
-
     // related_* describe a second source span, such as the earlier
     // declaration of a duplicate name. related_line 0 means absent.
     int related_line;
@@ -81,40 +98,52 @@ public struct CheckError {
 // OptionalError is a diagnostic that may be absent, used by helpers that report
 // at most one error.
 public union OptionalError {
-    Absent
-    Present { CheckError error; }
+    Absent Present {
+        CheckError error;
+    }
 }
 
 // OptionalString is a string that may be absent, used where the reference
 // returns a string and a boolean.
 public union OptionalString {
-    Absent
-    Present { string value; }
+    Absent Present {
+        string value;
+    }
 }
 
 // TypeResult is a resolved type or the error that prevented it.
 public union TypeResult {
-    Ok { Type type; }
-    Failed { CheckError error; }
+    Ok {
+        Type type;
+    }
+    Failed {
+        CheckError error;
+    }
 }
 
 // StepResult is the outcome of a step that produces no value.
 public union StepResult {
-    Ok
-    Failed { CheckError error; }
+    Ok Failed {
+        CheckError error;
+    }
 }
 
 // FunctionResult is a resolved function signature or an error.
 public union FunctionResult {
-    Ok { Function function; }
-    Failed { CheckError error; }
+    Ok {
+        Function function;
+    }
+    Failed {
+        CheckError error;
+    }
 }
 
 // DeclareResult reports whether a name was added to a scope, or that it was
 // already declared there.
 public union DeclareResult {
-    Ok
-    Duplicate { Position at; }
+    Ok Duplicate {
+        Position at;
+    }
 }
 
 // CheckSummary reports what a successful check covered.
@@ -127,16 +156,25 @@ public struct CheckSummary {
 
 // CheckResult distinguishes a successful check from a semantic error.
 public union CheckResult {
-    Success { CheckSummary summary; SemanticModel model; }
-    Failure { CheckError error; }
+    Success {
+        CheckSummary summary;
+        SemanticModel model;
+    }
+    Failure {
+        CheckError error;
+    }
 }
 
 // --- Value extraction from result unions -------------------------------------
 
 public fn type_ok(TypeResult result) -> bool {
     match (result) {
-        Ok(type) { return true; }
-        Failed(error) { return false; }
+        Ok(type) {
+            return true;
+        }
+        Failed(error) {
+            return false;
+        }
     }
 }
 
@@ -144,50 +182,78 @@ public fn type_ok(TypeResult result) -> bool {
 // the absent type; no caller can observe it, because the result is tested first.
 public fn type_value(TypeResult result) -> Type {
     match (result) {
-        Ok(type) { return type; }
-        Failed(error) { return none_type(); }
+        Ok(type) {
+            return type;
+        }
+        Failed(error) {
+            return none_type();
+        }
     }
 }
 
 public fn type_error(TypeResult result) -> CheckError {
     match (result) {
-        Ok(type) { return no_error(); }
-        Failed(error) { return error; }
+        Ok(type) {
+            return no_error();
+        }
+        Failed(error) {
+            return error;
+        }
     }
 }
 
 public fn step_ok(StepResult result) -> bool {
     match (result) {
-        Ok { return true; }
-        Failed(error) { return false; }
+        Ok {
+            return true;
+        }
+        Failed(error) {
+            return false;
+        }
     }
 }
 
 public fn step_error(StepResult result) -> CheckError {
     match (result) {
-        Ok { return no_error(); }
-        Failed(error) { return error; }
+        Ok {
+            return no_error();
+        }
+        Failed(error) {
+            return error;
+        }
     }
 }
 
 public fn function_ok(FunctionResult result) -> bool {
     match (result) {
-        Ok(function) { return true; }
-        Failed(error) { return false; }
+        Ok(function) {
+            return true;
+        }
+        Failed(error) {
+            return false;
+        }
     }
 }
 
 public fn function_value(FunctionResult result) -> Function {
     match (result) {
-        Ok(function) { return function; }
-        Failed(error) { return absent_function(); }
+        Ok(function) {
+            return function;
+        }
+        Failed(error) {
+            return absent_function();
+        }
     }
 }
 
 public fn function_error(FunctionResult result) -> CheckError {
     match (result) {
-        Ok(function) { return no_error(); }
-        Failed(error) { return error; }
+        Ok(function) {
+            return no_error();
+        }
+        Failed(error) {
+            return error;
+        }
     }
 }
 
@@ -227,7 +293,6 @@ public fn absent_function() -> Function {
 }
 
 // --- Formatting helpers ------------------------------------------------------
-
 // decimal renders an int in base ten, exactly as the reference's %d verb does.
 // The language has no built-in integer-to-string conversion, so a checker that
 // must embed a position or a count in a message performs one here.
@@ -264,7 +329,6 @@ public fn quoted(string text) -> string {
 }
 
 // --- Symbols and scopes ------------------------------------------------------
-
 // SymbolKind distinguishes the kinds of name a scope can hold.
 public enum SymbolKind {
     Variable,
@@ -278,7 +342,6 @@ public struct Symbol {
     string name;
     SymbolKind kind;
     Type type;
-
     // function is present when the symbol denotes a function or built-in, which
     // is how a generator finds the signature a call invokes.
     OptionalFunction function;
@@ -352,13 +415,17 @@ public struct Scope {
 
 // OptionalScope is a scope that may be absent.
 public union OptionalScope {
-    Absent
-    Present { Scope scope; }
+    Absent Present {
+        Scope scope;
+    }
 }
 
 // new_scope returns an empty scope nested inside parent.
 public fn new_scope(OptionalScope parent) -> Scope {
-    return Scope { symbols = new map[string]Symbol, parent = parent };
+    return Scope {
+        symbols = new map[string]Symbol,
+        parent = parent
+    };
 }
 
 // no_parent returns the parent of the outermost scope.
@@ -371,7 +438,9 @@ public fn no_parent() -> OptionalScope {
 // report the duplicate with the earlier position.
 public fn declare_scope(Scope scope, Symbol symbol) -> DeclareResult {
     if (has(scope.symbols, symbol.name)) {
-        return DeclareResult.Duplicate { at = scope.symbols[symbol.name].at };
+        return DeclareResult.Duplicate {
+            at = scope.symbols[symbol.name].at
+        };
     }
     scope.symbols[symbol.name] = symbol;
     return DeclareResult.Ok;
@@ -384,7 +453,9 @@ public fn lookup_scope(Scope scope, string name) -> OptionalSymbol {
     bool searching = true;
     while (searching) {
         if (has(current.symbols, name)) {
-            return OptionalSymbol.Present { symbol = current.symbols[name] };
+            return OptionalSymbol.Present {
+                symbol = current.symbols[name]
+            };
         }
         match (current.parent) {
             Absent {
@@ -399,14 +470,12 @@ public fn lookup_scope(Scope scope, string name) -> OptionalSymbol {
 }
 
 // --- Checker state -----------------------------------------------------------
-
 // Module is a parsed source unit together with its identity, mirroring
 // parser.Module.
 public struct Module {
     string path;
     int id;
     Program program;
-
     // expression_count and type_ref_count are the number of expression and type
     // reference nodes the module's parse assigned ids to, so that the checker can
     // size its annotation tables exactly. They come from the parser's result.
@@ -428,37 +497,29 @@ public struct Checker {
     // modules are the modules being checked, in order, with the root first.
     Module[] modules;
     int module_count;
-
     // infos holds each module's declarations, indexed like modules.
     ModuleInfo[] infos;
-
     // current is the index of the module whose declaration is being processed,
     // or -1 when no module is current. The reference uses a nil pointer.
     int current;
 
     map[string]Function builtins;
-
     // public_types and public_functions hold every public declaration of every
     // module, shared across the whole program.
     map[string]Type public_types;
     map[string]Function public_functions;
-
     // return_type is the return type of the function currently being checked, or
     // the absent type when no function is being checked.
     Type return_type;
-
     // loop_depth is the number of enclosing loop bodies, so break and continue
     // can reject uses outside a loop.
     int loop_depth;
-
     // next_type_id numbers named types so that identity comparison is exact.
     int next_type_id;
-
     // The summary counters report what a successful check covered.
     int type_count;
     int function_count;
     int body_count;
-
     // model is the semantic result being built. Each annotation is written once,
     // at the node id the parser assigned, so a later phase can read a fact
     // without repeating the analysis.
@@ -472,7 +533,6 @@ public struct Checker {
 // the parser assigns the ids and reports how many it assigned, and a tree that
 // did would be caught by the differential harness rather than crashing a
 // compiler.
-
 // record_expression_type records an expression's resolved type.
 public fn record_expression_type(Checker checker, int node_id, Type type) {
     if (checker.current < 0) {
@@ -482,7 +542,9 @@ public fn record_expression_type(Checker checker, int node_id, Type type) {
     if (node_id < 1 || node_id > module.expression_count) {
         return;
     }
-    module.expressions[node_id].type = OptionalResolvedType.Present { type = type };
+    module.expressions[node_id].type = OptionalResolvedType.Present {
+        type = type
+    };
 }
 
 // record_expression_variant records the enum case or union variant an expression
@@ -495,7 +557,9 @@ public fn record_expression_variant(Checker checker, int node_id, Variant varian
     if (node_id < 1 || node_id > module.expression_count) {
         return;
     }
-    module.expressions[node_id].variant = OptionalVariant.Present { variant = variant };
+    module.expressions[node_id].variant = OptionalVariant.Present {
+        variant = variant
+    };
 }
 
 // record_expression_symbol records the symbol an identifier reference resolved
@@ -508,7 +572,9 @@ public fn record_expression_symbol(Checker checker, int node_id, Symbol symbol) 
     if (node_id < 1 || node_id > module.expression_count) {
         return;
     }
-    module.expressions[node_id].symbol = OptionalSymbol.Present { symbol = symbol };
+    module.expressions[node_id].symbol = OptionalSymbol.Present {
+        symbol = symbol
+    };
 }
 
 // record_type_ref records the type a declared type reference resolved to.
@@ -520,11 +586,12 @@ public fn record_type_ref(Checker checker, int node_id, Type type) {
     if (node_id < 1 || node_id > module.type_ref_count) {
         return;
     }
-    module.type_refs[node_id] = OptionalResolvedType.Present { type = type };
+    module.type_refs[node_id] = OptionalResolvedType.Present {
+        type = type
+    };
 }
 
 // --- Name suggestions --------------------------------------------------------
-
 // name_distance is the Levenshtein distance between two byte strings.
 fn name_distance(string left, string right) -> int {
     int rows = length(left);
@@ -682,6 +749,20 @@ public fn name_candidate(Checker checker, Scope scope, string name) -> string {
 }
 
 // --- Diagnostics -------------------------------------------------------------
+// function_declaration_position returns the source position of a user-defined
+// function's declaration, or line 0 for a built-in or an unknown module, so a
+// caller can attach it as a related span only when it is real.
+public fn function_declaration_position(Checker checker, Function function) -> Position {
+    if (function.module >= 0 && function.module < checker.module_count) {
+        if (has(checker.infos[function.module].declared, function.name)) {
+            return checker.infos[function.module].declared[function.name];
+        }
+    }
+    return Position {
+        line = 0,
+        column = 0
+    };
+}
 
 // error_at builds a semantic error positioned at a source position and located
 // in the module currently being checked.
@@ -690,28 +771,21 @@ public fn error_at(Checker checker, ErrorKind kind, Position at, string message)
 }
 
 // error_at_span positions an error with an underlined byte length.
-public fn error_at_span(Checker checker, ErrorKind kind, Position at, int span_length,
-    string message) -> CheckError {
+public fn error_at_span(Checker checker, ErrorKind kind, Position at, int span_length, string message) -> CheckError {
     return error_at_full(checker, kind, at, span_length, message, "", 0, 0, 0, "");
 }
 
 // error_at_suggestion carries replacement text for the underlined span.
-public fn error_at_suggestion(Checker checker, ErrorKind kind, Position at,
-    int span_length, string message, string suggestion) -> CheckError {
+public fn error_at_suggestion(Checker checker, ErrorKind kind, Position at, int span_length, string message, string suggestion) -> CheckError {
     return error_at_full(checker, kind, at, span_length, message, suggestion, 0, 0, 0, "");
 }
 
 // error_at_related carries a second span with its own note.
-public fn error_at_related(Checker checker, ErrorKind kind, Position at,
-    int span_length, string message, int related_line, int related_column,
-    int related_length, string related_note) -> CheckError {
-    return error_at_full(checker, kind, at, span_length, message, "",
-        related_line, related_column, related_length, related_note);
+public fn error_at_related(Checker checker, ErrorKind kind, Position at, int span_length, string message, int related_line, int related_column, int related_length, string related_note) -> CheckError {
+    return error_at_full(checker, kind, at, span_length, message, "", related_line, related_column, related_length, related_note);
 }
 
-fn error_at_full(Checker checker, ErrorKind kind, Position at, int span_length,
-    string message, string suggestion, int related_line, int related_column,
-    int related_length, string related_note) -> CheckError {
+fn error_at_full(Checker checker, ErrorKind kind, Position at, int span_length, string message, string suggestion, int related_line, int related_column, int related_length, string related_note) -> CheckError {
     string file = "";
     if (checker.current >= 0) {
         file = checker.modules[checker.current].path;
@@ -748,7 +822,6 @@ public fn require_same_type(Checker checker, ErrorKind kind, Type actual, Type e
 }
 
 // --- Built-ins ---------------------------------------------------------------
-
 // builtin_functions returns the language's built-in functions.
 public fn builtin_functions() -> map[string]Function {
     map[string]Function builtins = new map[string]Function;
@@ -1053,7 +1126,10 @@ public fn is_runtime_module(Module module) -> bool {
     if (path_ends_with(module.path, "/runtime/pcy/io.pcy")) {
         return true;
     }
-    return module.trusted_intrinsics && path_ends_with(module.path, "/std/net.pcy");
+    if (!module.trusted_intrinsics) {
+        return false;
+    }
+    return path_ends_with(module.path, "/std/net.pcy") || path_ends_with(module.path, "/std/clock.pcy");
 }
 
 // lookup_runtime_intrinsic resolves an intrinsic only in a reserved runtime
@@ -1066,7 +1142,9 @@ public fn lookup_runtime_intrinsic(Checker checker, string name) -> OptionalFunc
     if (!has(intrinsics, name)) {
         return OptionalFunction.Absent;
     }
-    return OptionalFunction.Present { function = intrinsics[name] };
+    return OptionalFunction.Present {
+        function = intrinsics[name]
+    };
 }
 
 fn byte_parameter_types() -> Type[] {
@@ -1125,11 +1203,13 @@ fn exit_parameter_types() -> Type[] {
 // lexical so it never overflows while validating the literal.
 public fn integer_literal_in_range(string text) -> bool {
     int size = length(text);
-    if (size >= 2 && text[0] == 48 && (text[1] == 120 || text[1] == 98)) { // 0x or 0b
+    if (size >= 2 && text[0] == 48 &&(text[1] == 120 || text[1] == 98)) {
+        // 0x or 0b
         return true;
     }
     int start = 0;
-    while (start < size && text[start] == 48) { // '0'
+    while (start < size && text[start] == 48) {
+        // '0'
         start++;
     }
     if (start == size) {
@@ -1159,18 +1239,21 @@ public fn integer_literal_in_range(string text) -> bool {
 }
 
 // --- Name resolution ---------------------------------------------------------
-
 // lookup_type resolves a type name in the current module's declarations and then
 // in the shared public declarations.
 public fn lookup_type(Checker checker, string name) -> OptionalResolvedType {
     if (checker.current >= 0) {
         map[string]Type own = checker.infos[checker.current].types;
         if (has(own, name)) {
-            return OptionalResolvedType.Present { type = own[name] };
+            return OptionalResolvedType.Present {
+                type = own[name]
+            };
         }
     }
     if (has(checker.public_types, name)) {
-        return OptionalResolvedType.Present { type = checker.public_types[name] };
+        return OptionalResolvedType.Present {
+            type = checker.public_types[name]
+        };
     }
     return OptionalResolvedType.Absent;
 }
@@ -1186,11 +1269,15 @@ public fn lookup_function(Checker checker, string name) -> OptionalFunction {
     if (checker.current >= 0) {
         map[string]Function own = checker.infos[checker.current].functions;
         if (has(own, name)) {
-            return OptionalFunction.Present { function = own[name] };
+            return OptionalFunction.Present {
+                function = own[name]
+            };
         }
     }
     if (has(checker.public_functions, name)) {
-        return OptionalFunction.Present { function = checker.public_functions[name] };
+        return OptionalFunction.Present {
+            function = checker.public_functions[name]
+        };
     }
     return OptionalFunction.Absent;
 }
@@ -1201,7 +1288,9 @@ public fn private_type(Checker checker, string name) -> OptionalString {
     int index = 0;
     while (index < checker.module_count) {
         if (index != checker.current && has(checker.infos[index].types, name)) {
-            return OptionalString.Present { value = module_path(checker, checker.modules[index].id) };
+            return OptionalString.Present {
+                value = module_path(checker, checker.modules[index].id)
+            };
         }
         index++;
     }
@@ -1214,7 +1303,9 @@ public fn private_function(Checker checker, string name) -> OptionalString {
     int index = 0;
     while (index < checker.module_count) {
         if (index != checker.current && has(checker.infos[index].functions, name)) {
-            return OptionalString.Present { value = module_path(checker, checker.modules[index].id) };
+            return OptionalString.Present {
+                value = module_path(checker, checker.modules[index].id)
+            };
         }
         index++;
     }
@@ -1238,7 +1329,6 @@ public fn module_path(Checker checker, int id) -> string {
 }
 
 // --- Type resolution ---------------------------------------------------------
-
 // resolve_type resolves a declared type reference to a type. It does not reject
 // void; callers decide whether void is acceptable in their context.
 public fn resolve_type(Checker checker, TypeRef reference) -> TypeResult {
@@ -1268,7 +1358,9 @@ public fn resolve_type(Checker checker, TypeRef reference) -> TypeResult {
             }
             Type resolved_map = map_type(key_type, value_type);
             record_type_ref(checker, node_id, resolved_map);
-            return TypeResult.Ok { type = resolved_map };
+            return TypeResult.Ok {
+                type = resolved_map
+            };
         }
         Array(node_id, element_ref) {
             TypeResult element_result = resolve_type(checker, element_ref);
@@ -1283,19 +1375,25 @@ public fn resolve_type(Checker checker, TypeRef reference) -> TypeResult {
             }
             Type resolved_array = array_type(element);
             record_type_ref(checker, node_id, resolved_array);
-            return TypeResult.Ok { type = resolved_array };
+            return TypeResult.Ok {
+                type = resolved_array
+            };
         }
         Named(node_id, name_token) {
             if (is_primitive_name(name_token.text)) {
                 Type primitive = primitive_by_name(name_token.text);
                 record_type_ref(checker, node_id, primitive);
-                return TypeResult.Ok { type = primitive };
+                return TypeResult.Ok {
+                    type = primitive
+                };
             }
             OptionalResolvedType named = lookup_type(checker, name_token.text);
             match (named) {
                 Present(named_type) {
                     record_type_ref(checker, node_id, named_type);
-                    return TypeResult.Ok { type = named_type };
+                    return TypeResult.Ok {
+                        type = named_type
+                    };
                 }
                 Absent {
                     OptionalString private_path = private_type(checker, name_token.text);

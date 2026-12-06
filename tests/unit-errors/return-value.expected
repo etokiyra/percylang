@@ -1,0 +1,1 @@
+error Generate input.txt 1 1 entry point main must not return a value, but returns int

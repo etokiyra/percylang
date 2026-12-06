@@ -1,0 +1,14 @@
+fn main() {
+    map[string]int table = new map[string]int;
+    table["a"] = 1;
+    table["a"] += 2;
+    int value = table["a"];
+    bool present = has(table, "a");
+    bool deleted = remove(table, "a");
+    int size = length(table);
+    for (string key in table) {
+        if (has(table, key)) {
+            print(key);
+        }
+    }
+}

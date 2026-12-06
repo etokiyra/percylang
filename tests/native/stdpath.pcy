@@ -1,0 +1,106 @@
+import "std/path.pcy";
+
+fn show_path_clean(string path) {
+    print("clean", "[" + path_clean(path) + "]");
+}
+
+fn show_base(string path) {
+    print("base", "[" + path_base(path) + "]");
+}
+
+fn show_dir(string path) {
+    print("dir", "[" + path_dir(path) + "]");
+}
+
+fn show_ext(string path) {
+    print("ext", "[" + path_extension(path) + "]");
+}
+
+fn main() {
+    print("absolute", path_is_absolute(""), path_is_absolute("a"), path_is_absolute("/"), path_is_absolute("/a"), path_is_absolute("./a"), path_is_absolute("//a"));
+
+    show_path_clean("");
+    show_path_clean(".");
+    show_path_clean("./");
+    show_path_clean("a/");
+    show_path_clean("a//b");
+    show_path_clean("/a/../b");
+    show_path_clean("../a");
+    show_path_clean("a/../../b");
+    show_path_clean("/..");
+    show_path_clean("..");
+    show_path_clean("a/./b/");
+    show_path_clean("//");
+    show_path_clean("/a/b/../..");
+    show_path_clean("a/../..");
+    show_path_clean("../../a");
+    show_path_clean("../..");
+    show_path_clean("../a/..");
+    show_path_clean("a/b/../../c");
+    show_path_clean("/../a");
+    show_path_clean("a/./../b");
+    show_path_clean("/./a");
+    show_path_clean("//a//b//");
+    show_path_clean("a/...");
+    show_path_clean("./..");
+    show_path_clean("a/..");
+    show_path_clean("a/../b/../c");
+
+    print("join", "[" + path_join("", "") + "]", "[" + path_join("a", "") + "]", "[" + path_join("", "a") + "]", "[" + path_join("a", "b") + "]", "[" + path_join("a/", "/b") + "]", "[" + path_join(".", "a") + "]", "[" + path_join("a", "..") + "]", "[" + path_join("a", "../..") + "]", "[" + path_join("", "/a") + "]", "[" + path_join("/a", "../b") + "]");
+
+    string[] empty = new string[0];
+    print("join_all", "[" + path_join_all(empty) + "]");
+    string[] blanks = new string[2];
+    blanks[0] = "";
+    blanks[1] = "";
+    print("join_all", "[" + path_join_all(blanks) + "]");
+    string[] parts = new string[3];
+    parts[0] = "a";
+    parts[1] = "b";
+    parts[2] = "";
+    print("join_all", "[" + path_join_all(parts) + "]");
+    string[] rooted = new string[2];
+    rooted[0] = "/";
+    rooted[1] = "a";
+    print("join_all", "[" + path_join_all(rooted) + "]");
+    string[] climbing = new string[3];
+    climbing[0] = "a";
+    climbing[1] = "..";
+    climbing[2] = "b";
+    print("join_all", "[" + path_join_all(climbing) + "]");
+
+    show_base("");
+    show_base("/");
+    show_base("///");
+    show_base("a");
+    show_base("a/");
+    show_base("a/b");
+    show_base("a/b/");
+    show_base("/a");
+    show_base("..");
+    show_base("/a/..");
+    show_base("a//");
+
+    show_dir("");
+    show_dir(".");
+    show_dir("a");
+    show_dir("a/");
+    show_dir("a/b");
+    show_dir("a/b/");
+    show_dir("/a");
+    show_dir("/");
+    show_dir("a//b");
+    show_dir("/a/b");
+    show_dir("..");
+    show_dir("a/..");
+
+    show_ext("");
+    show_ext("a");
+    show_ext("a.txt");
+    show_ext("a/b.tar.gz");
+    show_ext(".bashrc");
+    show_ext("a.");
+    show_ext("a/b.c/");
+    show_ext("a..b");
+    show_ext("..");
+}

@@ -1,0 +1,53 @@
+import "std/bytes.pcy";
+import "std/encoding.pcy";
+
+fn show_decode(string label, Base64Decode result) {
+    match (result) {
+        Ok(data) {
+            print(label, bytes_hex(data));
+        }
+        Failed(message) {
+            print(label + " failed", message);
+        }
+    }
+}
+
+fn main() {
+    string[] samples = new string[] {
+        "",
+        "f",
+        "fo",
+        "foo",
+        "foob",
+        "fooba",
+        "foobar"
+    };
+    int index = 0;
+    while (index < length(samples)) {
+        byte[] data = string_to_bytes(samples[index]);
+        print("encode", "[" + samples[index] + "]", base64_encode(data));
+        show_decode("decode", base64_decode(base64_encode(data)));
+        index++;
+    }
+
+    byte[] all = new byte[256];
+    index = 0;
+    while (index < 256) {
+        all[index] = byte_from_int(index);
+        index++;
+    }
+    string encoded = base64_encode(all);
+    print("all encoded length", length(encoded));
+    show_decode("all round trip", base64_decode(encoded));
+
+    show_decode("unpadded two", base64_decode("Zg"));
+    show_decode("unpadded three", base64_decode("Zm8"));
+    show_decode("unpadded six", base64_decode("Zm9vYg"));
+    show_decode("empty", base64_decode(""));
+
+    show_decode("short length", base64_decode("A"));
+    show_decode("bad padding length", base64_decode("Zg="));
+    show_decode("misplaced padding", base64_decode("Z=g="));
+    show_decode("too much padding", base64_decode("===="));
+    show_decode("non alphabet", base64_decode("!!!!"));
+}

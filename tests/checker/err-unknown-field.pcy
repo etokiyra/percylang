@@ -1,0 +1,8 @@
+struct Point {
+    int x;
+}
+
+fn main() {
+    Point p = Point { x = 1 };
+    print(p.z);
+}

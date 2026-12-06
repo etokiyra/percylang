@@ -132,6 +132,17 @@ func TestPurrPcyDiagnostics(t *testing.T) {
 				t.Fatalf("related span diagnostic: status %d, stderr %q", duplicated.status, duplicated.stderr)
 			}
 
+			arity := writeSource(t, directory, "arity.pcy",
+				"fn greet(string name) {\n    print(name);\n}\n\nfn main() {\n    greet();\n}\n")
+			arityError := build(t, arity)
+			if arityError.status != 1 ||
+				!strings.Contains(arityError.stderr, ":6:10: function \"greet\" expects 1 argument(s), got 0") ||
+				!strings.Contains(arityError.stderr, "6 |     greet();") ||
+				!strings.Contains(arityError.stderr, "1 | fn greet(string name) {") ||
+				!strings.Contains(arityError.stderr, "= note: function \"greet\" is declared here") {
+				t.Fatalf("arity diagnostic: status %d, stderr %q", arityError.status, arityError.stderr)
+			}
+
 			call := build(t, undefinedCall)
 			if call.status != 1 ||
 				!strings.Contains(call.stderr, "undefined function \"compue\"") ||

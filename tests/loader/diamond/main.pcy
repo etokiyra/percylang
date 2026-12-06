@@ -1,0 +1,7 @@
+import "a.pcy";
+import "b.pcy";
+
+fn main() {
+    left();
+    right();
+}

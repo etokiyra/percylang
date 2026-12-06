@@ -1,0 +1,43 @@
+expr 14 19 struct-literal pcy_new_Point(1, 2)
+expr 14 31 int 1
+expr 14 38 int 2
+expr 15 18 member (pcy_var_point)->pcy_f_x
+expr 15 18 ident pcy_var_point
+expr 16 19 variant-literal pcy_new_Value_Number(3)
+expr 16 43 int 3
+expr 17 19 new-array pcy_rt_array_new(2, sizeof(int64_t))
+expr 17 27 int 2
+expr 18 5 assign ((*((int64_t *)pcy_rt_array_at(pcy_var_array, 0))) = pcy_var_member)
+expr 18 5 index (*((int64_t *)pcy_rt_array_at(pcy_var_array, 0)))
+expr 18 5 ident pcy_var_array
+expr 18 11 int 0
+expr 18 16 ident pcy_var_member
+expr 19 5 assign pcy_rt_i64_add_assign(&((*((int64_t *)pcy_rt_array_at(pcy_var_array, 0)))), 1)
+expr 19 5 index (*((int64_t *)pcy_rt_array_at(pcy_var_array, 0)))
+expr 19 5 ident pcy_var_array
+expr 19 11 int 0
+expr 19 17 int 1
+expr 20 28 new-map pcy_rt_map_new(sizeof(int64_t))
+expr 21 5 assign pcy_rt_map_set(pcy_var_table, (&pcy_literal_1), &(int64_t){ (*((int64_t *)pcy_rt_array_at(pcy_var_array, 0))) })
+expr 21 5 index (*((int64_t *)pcy_rt_map_at(pcy_var_table, (&pcy_literal_1))))
+expr 21 5 ident pcy_var_table
+expr 21 11 string (&pcy_literal_1)
+expr 21 18 index (*((int64_t *)pcy_rt_array_at(pcy_var_array, 0)))
+expr 21 18 ident pcy_var_array
+expr 21 24 int 0
+expr 22 19 binary pcy_rt_string_concat((&pcy_literal_2), (&pcy_literal_3))
+expr 22 19 string (&pcy_literal_2)
+expr 22 31 string (&pcy_literal_3)
+expr 23 12 ident pcy_var_value
+expr 25 13 call (pcy_rt_print_int(pcy_var_number), pcy_rt_print_space(), pcy_rt_print_string(pcy_var_text), pcy_rt_print_newline())
+expr 25 13 ident pcy_var_print
+expr 25 19 ident pcy_var_number
+expr 25 27 ident pcy_var_text
+expr 28 13 call (pcy_rt_print_string(pcy_var_text), pcy_rt_print_newline())
+expr 28 13 ident pcy_var_print
+expr 28 19 ident pcy_var_text
+=== literal pool ===
+static const pcy_string pcy_literal_1 = { 1, "a" };
+static const pcy_string pcy_literal_2 = { 7, "literal" };
+static const pcy_string pcy_literal_3 = { 5, " pool" };
+

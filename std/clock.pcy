@@ -1,0 +1,33 @@
+// std/clock.pcy - the monotonic clock over the trusted syscall surface.
+//
+// This module is part of the standard library and is licensed MIT, because it
+// is compiled into user programs. Like std/net, only the copy loaded from the
+// configured standard-library root is trusted to use `syscall` and
+// `address_of`; user modules cannot call the raw surface.
+
+import "platform.pcy";
+
+fn clock_read_u64_le(byte[] data, int offset) -> int {
+    int value = 0;
+    int unit = 1;
+    int index = 0;
+    while (index < 8) {
+        value += int_from_byte(data[offset + index]) * unit;
+        unit = unit * 256;
+        index++;
+    }
+    return value;
+}
+
+// clock_now_millis reads CLOCK_MONOTONIC in milliseconds. It returns -1 when
+// the clock is unavailable.
+public fn clock_now_millis() -> int {
+    byte[] timespec = new byte[16];
+    int result = syscall(linux_clock_gettime(), linux_clock_monotonic(), address_of(timespec), 0, 0, 0, 0);
+    if (result < 0) {
+        return-1;
+    }
+    int seconds = clock_read_u64_le(timespec, 0);
+    int nanoseconds = clock_read_u64_le(timespec, 8);
+    return seconds * 1000 + nanoseconds / 1000000;
+}

@@ -1,0 +1,54 @@
+import "std/fs.pcy";
+import "std/io.pcy";
+
+fn show_names(string label, IoNames result) {
+    match (result) {
+        Ok(names) {
+            print(label + ":");
+            int index = 0;
+            while (index < length(names)) {
+                print("  " + names[index]);
+                index++;
+            }
+        }
+        Failed(message) {
+            print(label + " failed");
+        }
+    }
+}
+
+fn show_status(string label, IoStatus result) {
+    match (result) {
+        Ok(done) {
+            print(label, done);
+        }
+        Failed(message) {
+            print(label + " failed");
+        }
+    }
+}
+
+fn main() {
+    show_status("ensure", fs_ensure_directory("fs_tree/inner/deep"));
+    show_status("ensure again", fs_ensure_directory("fs_tree/inner/deep"));
+
+    show_status("write a", write_text("fs_tree/a.txt", "alpha"));
+    show_status("write b", write_text("fs_tree/inner/b.txt", "beta"));
+    show_status("write c", write_text("fs_tree/inner/deep/c.txt", "gamma"));
+    show_status("write empty", write_text("fs_tree/empty.txt", ""));
+
+    show_status("ensure file", fs_ensure_directory("fs_tree/a.txt"));
+
+    show_names("walk", fs_walk("fs_tree"));
+    show_names("files", fs_walk_files("fs_tree"));
+
+    show_names("walk file", fs_walk("fs_tree/a.txt"));
+    show_names("walk missing", fs_walk("fs_tree/missing"));
+
+    show_status("ensure nested", fs_ensure_directory("fs_tree/second/third"));
+    print("nested exists", exists("fs_tree/second/third"));
+
+    show_status("remove", fs_remove_tree("fs_tree"));
+    print("removed exists", exists("fs_tree"));
+    show_status("remove again", fs_remove_tree("fs_tree"));
+}

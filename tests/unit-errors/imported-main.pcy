@@ -1,0 +1,4 @@
+import "input2.txt";
+fn helper() -> int {
+    return 1;
+}

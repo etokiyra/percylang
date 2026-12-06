@@ -1,0 +1,158 @@
+// std/encoding.pcy - base64 encoding and decoding.
+//
+// This module is part of the standard library and is licensed MIT, because it
+// is compiled into user programs. Encoding uses the standard RFC 4648 alphabet
+// and pads with '='. Decoding accepts padded and unpadded text, rejects
+// characters outside the alphabet, and reports failures through a result union
+// instead of terminating the program.
+// Base64Decode is the decoding result.
+public union Base64Decode {
+    Ok {
+        byte[] data;
+    }
+    Failed {
+        string message;
+    }
+}
+
+// base64_value returns 0..63 for one alphabet byte, or -1.
+fn base64_value(int character) -> int {
+    if (character >= 65 && character <= 90) {
+        return character - 65;
+    }
+    if (character >= 97 && character <= 122) {
+        return character - 97 + 26;
+    }
+    if (character >= 48 && character <= 57) {
+        return character - 48 + 52;
+    }
+    if (character == 43) {
+        return 62;
+    }
+    if (character == 47) {
+        return 63;
+    }
+    return-1;
+}
+
+// base64_encode renders bytes with the standard alphabet, two or three bytes
+// per four characters and '=' padding for a final partial group.
+public fn base64_encode(byte[] data) -> string {
+    string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    int size = length(data);
+    string result = "";
+    int index = 0;
+    while (index + 2 < size) {
+        int first = int_from_byte(data[index]);
+        int second = int_from_byte(data[index + 1]);
+        int third = int_from_byte(data[index + 2]);
+        result += substring(alphabet, first >> 2,(first >> 2) + 1);
+        result += substring(alphabet,((first & 3) << 4) |(second >> 4),(((first & 3) << 4) |(second >> 4)) + 1);
+        result += substring(alphabet,((second & 15) << 2) |(third >> 6),(((second & 15) << 2) |(third >> 6)) + 1);
+        result += substring(alphabet, third & 63,(third & 63) + 1);
+        index += 3;
+    }
+    int remaining = size - index;
+    if (remaining == 1) {
+        int first = int_from_byte(data[index]);
+        result += substring(alphabet, first >> 2,(first >> 2) + 1);
+        result += substring(alphabet,(first & 3) << 4,((first & 3) << 4) + 1);
+        result += "==";
+    } else if (remaining == 2) {
+        int first = int_from_byte(data[index]);
+        int second = int_from_byte(data[index + 1]);
+        result += substring(alphabet, first >> 2,(first >> 2) + 1);
+        result += substring(alphabet,((first & 3) << 4) |(second >> 4),(((first & 3) << 4) |(second >> 4)) + 1);
+        result += substring(alphabet,(second & 15) << 2,((second & 15) << 2) + 1);
+        result += "=";
+    }
+    return result;
+}
+
+// base64_decode decodes standard-alphabet text. Padded and unpadded text are
+// both accepted; an odd leftover character, a non-alphabet byte, or padding in
+// the wrong place is a deterministic failure.
+public fn base64_decode(string text) -> Base64Decode {
+    int size = length(text);
+    int padding = 0;
+    while (padding < size) {
+        if (text[size - 1 - padding] != 61) {
+            break;
+        }
+        padding++;
+    }
+    if (padding > 2) {
+        return Base64Decode.Failed {
+            message = "base64 text has misplaced padding"
+        };
+    }
+    int characters = size - padding;
+    int index = 0;
+    while (index < characters) {
+        if (text[index] == 61) {
+            return Base64Decode.Failed {
+                message = "base64 text has misplaced padding"
+            };
+        }
+        index++;
+    }
+    if (padding > 0 && size % 4 != 0) {
+        return Base64Decode.Failed {
+            message = "base64 text has an invalid length"
+        };
+    }
+    if (padding == 0 && characters % 4 == 1) {
+        return Base64Decode.Failed {
+            message = "base64 text has an invalid length"
+        };
+    }
+
+    byte[] data = new byte[(characters * 6) / 8];
+    int output = 0;
+    index = 0;
+    while (index + 4 <= characters) {
+        int first = base64_value(text[index]);
+        int second = base64_value(text[index + 1]);
+        int third = base64_value(text[index + 2]);
+        int fourth = base64_value(text[index + 3]);
+        if (first < 0 || second < 0 || third < 0 || fourth < 0) {
+            return Base64Decode.Failed {
+                message = "base64 text contains a non-alphabet character"
+            };
+        }
+        data[output] = byte_from_int((first << 2) |(second >> 4));
+        data[output + 1] = byte_from_int(((second & 15) << 4) |(third >> 2));
+        data[output + 2] = byte_from_int(((third & 3) << 6) | fourth);
+        output += 3;
+        index += 4;
+    }
+    int remaining = characters - index;
+    if (remaining == 2) {
+        int first = base64_value(text[index]);
+        int second = base64_value(text[index + 1]);
+        if (first < 0 || second < 0) {
+            return Base64Decode.Failed {
+                message = "base64 text contains a non-alphabet character"
+            };
+        }
+        data[output] = byte_from_int((first << 2) |(second >> 4));
+    } else if (remaining == 3) {
+        int first = base64_value(text[index]);
+        int second = base64_value(text[index + 1]);
+        int third = base64_value(text[index + 2]);
+        if (first < 0 || second < 0 || third < 0) {
+            return Base64Decode.Failed {
+                message = "base64 text contains a non-alphabet character"
+            };
+        }
+        data[output] = byte_from_int((first << 2) |(second >> 4));
+        data[output + 1] = byte_from_int(((second & 15) << 4) |(third >> 2));
+    } else if (remaining != 0) {
+        return Base64Decode.Failed {
+            message = "base64 text has an invalid length"
+        };
+    }
+    return Base64Decode.Ok {
+        data = data
+    };
+}

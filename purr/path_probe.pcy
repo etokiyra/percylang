@@ -1,0 +1,32 @@
+import "std/path.pcy";
+import "std/string.pcy";
+// path_probe is the command-shaped driver for the Go test that compares
+// std/path.pcy against path/filepath. It reads one case per line and prints
+// the cleaned, base, dir, and path_extension forms wrapped in brackets, which keeps
+// empty results visible.
+fn main() {
+    string[] arguments = argv();
+    if (length(arguments) != 2) {
+        eprint("usage: path_probe <cases-file>");
+        exit(1);
+    }
+    match (try_read_file(arguments[1])) {
+        Ok(text) {
+            string[] lines = split(text, "\n");
+            int count = length(lines);
+            if (count > 0 && lines[count - 1] == "") {
+                count--;
+            }
+            int index = 0;
+            while (index < count) {
+                string line = lines[index];
+                print("[" + path_clean(line) + "]", "[" + path_base(line) + "]", "[" + path_dir(line) + "]", "[" + path_extension(line) + "]");
+                index++;
+            }
+        }
+        Failed(message) {
+            eprint(message);
+            exit(1);
+        }
+    }
+}

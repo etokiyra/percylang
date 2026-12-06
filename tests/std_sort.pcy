@@ -1,0 +1,102 @@
+import "std/sort.pcy";
+import "std/string.pcy";
+
+fn show_int(string label, int[] values) {
+    string line = "";
+    int index = 0;
+    while (index < length(values)) {
+        if (index > 0) {
+            line += " ";
+        }
+        line += int_to_string(values[index]);
+        index++;
+    }
+    print(label + ": " + line);
+}
+
+fn show_string(string label, string[] values) {
+    string line = "";
+    int index = 0;
+    while (index < length(values)) {
+        line += "[" + values[index] + "]";
+        index++;
+    }
+    print(label + ": " + line);
+}
+
+fn main() {
+    int[] empty_int = new int[0];
+    sort_int(empty_int);
+    show_int("empty int", empty_int);
+
+    int[] single = new int[1];
+    single[0] = 42;
+    sort_int(single);
+    show_int("single int", single);
+
+    int[] ordered = new int[5];
+    ordered[0] = -5;
+    ordered[1] = 0;
+    ordered[2] = 2;
+    ordered[3] = 2;
+    ordered[4] = 9;
+    sort_int(ordered);
+    show_int("ordered int", ordered);
+
+    int[] reversed = new int[6];
+    reversed[0] = 9;
+    reversed[1] = 4;
+    reversed[2] = 1;
+    reversed[3] = 0;
+    reversed[4] = -3;
+    reversed[5] = -8;
+    sort_int(reversed);
+    show_int("reversed int", reversed);
+
+    int[] duplicates = new int[8];
+    duplicates[0] = 3;
+    duplicates[1] = -1;
+    duplicates[2] = 3;
+    duplicates[3] = 0;
+    duplicates[4] = -1;
+    duplicates[5] = 7;
+    duplicates[6] = 0;
+    duplicates[7] = -1;
+    sort_int(duplicates);
+    show_int("duplicates int", duplicates);
+
+    int[] original = new int[4];
+    original[0] = 4;
+    original[1] = 1;
+    original[2] = 3;
+    original[3] = 2;
+    int[] copy = sorted_int(original);
+    show_int("sorted copy", copy);
+    show_int("original intact", original);
+
+    string[] empty_string = new string[0];
+    sort_string(empty_string);
+    show_string("empty string", empty_string);
+
+    string[] words = new string[10];
+    words[0] = "b";
+    words[1] = "a";
+    words[2] = "ab";
+    words[3] = "aa";
+    words[4] = "A";
+    words[5] = "";
+    words[6] = "abc";
+    words[7] = "abcd";
+    words[8] = "";
+    words[9] = "a";
+    sort_string(words);
+    show_string("words", words);
+
+    string[] prefix = new string[3];
+    prefix[0] = "abcd";
+    prefix[1] = "abc";
+    prefix[2] = "ab";
+    string[] prefix_copy = sorted_string(prefix);
+    show_string("prefix copy", prefix_copy);
+    show_string("prefix original", prefix);
+}

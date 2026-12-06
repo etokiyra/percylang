@@ -1,0 +1,12 @@
+program
+  fn 1 1 default main
+    ret-none
+    block 1 11
+      var 2 5 text
+        type-name 2 5 string
+        present
+          string 2 19 "line\n\ttab \"quote\" \\ slash"
+      expr-stmt 3 5
+        call 3 5 3 10
+          ident 3 5 print
+          ident 3 11 text

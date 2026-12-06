@@ -1,0 +1,8 @@
+fn main() {
+    string text = "hello";
+    int size = length(text);
+    int value = text[0];
+    string part = substring(text, 1, 3);
+    bool same = text == "hello";
+    print(size, value, part, same);
+}

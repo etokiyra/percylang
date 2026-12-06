@@ -11,7 +11,9 @@
 // code offset zero. Everything lands in one mutable byte buffer, so the
 // assembled file is written with no further processing.
 
-import "selector.pcy";
+import "buffer.pcy";
+import "platform.pcy";
+import "x86_64.pcy";
 
 // ExecutableResult is a ready-to-write buffer or a deterministic message.
 public union ExecutableResult {
@@ -47,13 +49,13 @@ public fn assemble(Selection selection) -> ExecutableResult {
     push_byte(file, 69);
     push_byte(file, 76);
     push_byte(file, 70);
-    push_byte(file, 2);                       // ELFCLASS64
-    push_byte(file, 1);                       // little-endian
+    push_byte(file, elf_class());             // ELFCLASS64
+    push_byte(file, elf_data());              // little-endian
     push_byte(file, 1);                       // format version
     push_byte(file, 0);                       // System V
     push_zeros(file, 8);                      // identification padding
     push_int(file, 2, 2);                     // ET_EXEC
-    push_int(file, 62, 2);                    // x86-64
+    push_int(file, elf_machine(), 2);         // e_machine
     push_int(file, 1, 4);                     // header version
     push_int(file, entry, 8);                 // e_entry
     push_int(file, 64, 8);                    // e_phoff
@@ -88,7 +90,7 @@ public fn assemble(Selection selection) -> ExecutableResult {
 
     // The code moves in whole after the program headers; then padding, then
     // the data segment's bytes.
-    int header_bytes = 176;
+    int header_bytes = header_size();
     int already = header_bytes;
     int index = 0;
     while (index < code_size) {

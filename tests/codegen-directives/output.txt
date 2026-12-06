@@ -1,0 +1,7 @@
+output 4 0
+output 4 3
+output 300 300
+output 299 300
+output 2 3
+fragments 4
+fragments 1

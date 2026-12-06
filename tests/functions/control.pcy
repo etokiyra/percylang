@@ -1,0 +1,52 @@
+enum Color {
+    Red,
+    Green
+}
+
+union Value {
+    Number {
+        int number;
+    }
+    Empty
+}
+
+fn classify(Color color) -> int {
+    match (color) {
+        Red {
+            return 1;
+        }
+        Green {
+            return 2;
+        }
+    }
+}
+
+fn pick(Value value) -> int {
+    match (value) {
+        Number(number) {
+            return number;
+        }
+        Empty {
+            return 0;
+        }
+    }
+}
+
+fn main() {
+    int n = 0;
+    while (n < 3) {
+        n++;
+    }
+    if (n == 3) {
+        n += 1;
+    } else {
+        n -= 1;
+    }
+    for (int i = 0; i < 2; i++) {
+        if (i == 1) {
+            continue;
+        }
+        n += i;
+    }
+    print(classify(Color.Red), pick(Value.Number { number = 5 }), pick(Value.Empty), n);
+}

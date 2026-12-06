@@ -1,0 +1,26 @@
+ensure true
+ensure again true
+write a true
+write b true
+write c true
+write empty true
+ensure file failed
+walk:
+  fs_tree/a.txt
+  fs_tree/empty.txt
+  fs_tree/inner
+  fs_tree/inner/b.txt
+  fs_tree/inner/deep
+  fs_tree/inner/deep/c.txt
+files:
+  fs_tree/a.txt
+  fs_tree/empty.txt
+  fs_tree/inner/b.txt
+  fs_tree/inner/deep/c.txt
+walk file failed
+walk missing failed
+ensure nested true
+nested exists true
+remove true
+removed exists false
+remove again true

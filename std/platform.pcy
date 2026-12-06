@@ -1,0 +1,72 @@
+// std/platform.pcy - the platform constants the standard library needs.
+//
+// The native backend and this standard library currently implement Linux
+// x86-64 only (PLATFORMS.md). This module is the std-visible side of the
+// platform seam: std/net.pcy takes its syscall numbers, address family, socket
+// types, and poll event from here instead of spelling Linux numbers inline. A
+// second platform supplies its own module with the same function names.
+//
+// The functions cover exactly the constants std/net.pcy uses today; sendto,
+// recvfrom, and setsockopt numbers are added when a module uses them.
+//
+// This module is part of the standard library and is licensed MIT, because it
+// is compiled into user programs.
+// linux_clock_gettime is the clock_gettime syscall number.
+public fn linux_clock_gettime() -> int {
+    return 228;
+}
+
+// linux_clock_monotonic is CLOCK_MONOTONIC.
+public fn linux_clock_monotonic() -> int {
+    return 1;
+}
+
+// linux_poll is the poll syscall number.
+public fn linux_poll() -> int {
+    return 7;
+}
+
+// linux_pollin is the POLLIN event bit.
+public fn linux_pollin() -> int {
+    return 1;
+}
+
+// linux_socket is the socket syscall number.
+public fn linux_socket() -> int {
+    return 41;
+}
+
+// linux_connect is the connect syscall number.
+public fn linux_connect() -> int {
+    return 42;
+}
+
+// linux_close is the close syscall number.
+public fn linux_close() -> int {
+    return 3;
+}
+
+// linux_write is the write syscall number.
+public fn linux_write() -> int {
+    return 1;
+}
+
+// linux_read is the read syscall number.
+public fn linux_read() -> int {
+    return 0;
+}
+
+// linux_af_inet is the IPv4 address family.
+public fn linux_af_inet() -> int {
+    return 2;
+}
+
+// linux_sock_dgram is the datagram socket type.
+public fn linux_sock_dgram() -> int {
+    return 2;
+}
+
+// linux_sock_stream is the stream socket type.
+public fn linux_sock_stream() -> int {
+    return 1;
+}

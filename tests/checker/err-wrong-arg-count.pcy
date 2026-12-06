@@ -1,0 +1,7 @@
+fn one(int value) -> int {
+    return value;
+}
+
+fn main() {
+    one();
+}

@@ -1,0 +1,4 @@
+ok 3
+module 0 %LOADER%/deep/main.pcy
+module 1 %LOADER%/deep/d1/a.pcy
+module 2 %LOADER%/deep/d1/d2/b.pcy

@@ -1,0 +1,17 @@
+next 2454886589211414944 3778200017661327597 2205171434679333405 3248800117070709450 -9096454462216767253
+repeat 2454886589211414944 3778200017661327597 2205171434679333405
+different false
+below 1000 243
+below 1000 902
+below 1 0
+below 2 1
+between -5 5 -4
+between -5 5 -3
+between int64 failed random range is too large
+bools true true true true false true false false
+shuffle 7 10 6 4 9 2 3 8 5 1
+original 1 2 3 4 5 6 7 8 9 10
+below zero failed random bound must be positive, found 0
+below negative failed random bound must be positive, found -3
+empty range failed empty random range: 5 exceeds 4
+full range failed random range is too large

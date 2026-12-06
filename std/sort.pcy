@@ -1,0 +1,171 @@
+// std/sort.pcy - stable ascending sorts for int and string arrays.
+//
+// Percy has no generics, so the int and string families are named separately
+// and follow the same rules. Sorting is stable: elements that compare equal
+// keep their relative order. The `sorted_*` helpers copy first, so sorting a
+// copy never changes the input; the `sort_*` procedures order the array in
+// place.
+//
+// Ints sort by signed value. Strings sort bytewise: shorter prefixes come
+// first, and bytes compare as unsigned values.
+//
+// This module is part of the standard library and is licensed MIT, because it
+// is compiled into user programs.
+// merge_int merges values[start..middle] and values[middle..end] through
+// scratch, then copies the merged range back. Taking the left element when the
+// two are equal keeps the sort stable.
+fn merge_int(int[] values, int[] scratch, int start, int middle, int end) {
+    int left = start;
+    int right = middle;
+    int output = start;
+    while (left < middle && right < end) {
+        if (values[right] < values[left]) {
+            scratch[output] = values[right];
+            right++;
+        } else {
+            scratch[output] = values[left];
+            left++;
+        }
+        output++;
+    }
+    while (left < middle) {
+        scratch[output] = values[left];
+        left++;
+        output++;
+    }
+    while (right < end) {
+        scratch[output] = values[right];
+        right++;
+        output++;
+    }
+    int index = start;
+    while (index < end) {
+        values[index] = scratch[index];
+        index++;
+    }
+}
+
+// sort_range_int orders values[start..end] in place using scratch.
+fn sort_range_int(int[] values, int[] scratch, int start, int end) {
+    if (end - start <= 1) {
+        return;
+    }
+    int middle = start +(end - start) / 2;
+    sort_range_int(values, scratch, start, middle);
+    sort_range_int(values, scratch, middle, end);
+    merge_int(values, scratch, start, middle, end);
+}
+
+// sort_int orders values ascending in place. The empty and one-element arrays
+// are already sorted.
+public fn sort_int(int[] values) {
+    if (length(values) <= 1) {
+        return;
+    }
+    int[] scratch = new int[length(values)];
+    sort_range_int(values, scratch, 0, length(values));
+}
+
+// compare_string returns -1, 0, or 1 for the bytewise order of left and right.
+fn compare_string(string left, string right) -> int {
+    int left_size = length(left);
+    int right_size = length(right);
+    int index = 0;
+    while (index < left_size && index < right_size) {
+        int left_byte = left[index];
+        int right_byte = right[index];
+        if (left_byte < right_byte) {
+            return-1;
+        }
+        if (left_byte > right_byte) {
+            return 1;
+        }
+        index++;
+    }
+    if (left_size < right_size) {
+        return-1;
+    }
+    if (left_size > right_size) {
+        return 1;
+    }
+    return 0;
+}
+
+// merge_string merges values[start..middle] and values[middle..end] through
+// scratch, then copies the merged range back. Equal strings keep their relative
+// order.
+fn merge_string(string[] values, string[] scratch, int start, int middle, int end) {
+    int left = start;
+    int right = middle;
+    int output = start;
+    while (left < middle && right < end) {
+        if (compare_string(values[right], values[left]) < 0) {
+            scratch[output] = values[right];
+            right++;
+        } else {
+            scratch[output] = values[left];
+            left++;
+        }
+        output++;
+    }
+    while (left < middle) {
+        scratch[output] = values[left];
+        left++;
+        output++;
+    }
+    while (right < end) {
+        scratch[output] = values[right];
+        right++;
+        output++;
+    }
+    int index = start;
+    while (index < end) {
+        values[index] = scratch[index];
+        index++;
+    }
+}
+
+// sort_range_string orders values[start..end] in place using scratch.
+fn sort_range_string(string[] values, string[] scratch, int start, int end) {
+    if (end - start <= 1) {
+        return;
+    }
+    int middle = start +(end - start) / 2;
+    sort_range_string(values, scratch, start, middle);
+    sort_range_string(values, scratch, middle, end);
+    merge_string(values, scratch, start, middle, end);
+}
+
+// sort_string orders values bytewise ascending in place. The empty and
+// one-element arrays are already sorted.
+public fn sort_string(string[] values) {
+    if (length(values) <= 1) {
+        return;
+    }
+    string[] scratch = new string[length(values)];
+    sort_range_string(values, scratch, 0, length(values));
+}
+
+// sorted_int returns a fresh ascending copy of values.
+public fn sorted_int(int[] values) -> int[] {
+    int[] result = new int[length(values)];
+    int index = 0;
+    while (index < length(values)) {
+        result[index] = values[index];
+        index++;
+    }
+    sort_int(result);
+    return result;
+}
+
+// sorted_string returns a fresh bytewise-ascending copy of values.
+public fn sorted_string(string[] values) -> string[] {
+    string[] result = new string[length(values)];
+    int index = 0;
+    while (index < length(values)) {
+        result[index] = values[index];
+        index++;
+    }
+    sort_string(result);
+    return result;
+}

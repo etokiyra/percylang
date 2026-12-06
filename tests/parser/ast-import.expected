@@ -1,0 +1,10 @@
+program
+  import 1 1 util.pcy
+  fn 3 1 default main
+    ret-none
+    block 3 11
+      expr-stmt 4 5
+        call 4 5 4 10
+          ident 4 5 print
+          call 4 11 4 17
+            ident 4 11 helper

@@ -1,0 +1,5 @@
+import "input2.txt";
+
+fn main() {
+    print(helper(2), helper(helper(1)));
+}

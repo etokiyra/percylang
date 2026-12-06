@@ -1,0 +1,68 @@
+import "std/rand.pcy";
+
+// rand_probe is the driver for the Go test that compares std/rand.pcy with an
+// independent SplitMix64 implementation. Each input line is
+// "<seed> <draws> <bound> <low> <high>"; for every case the probe prints the
+// raw draws, then the bounded draws from the same state, then the inclusive
+// range draws.
+fn main() {
+    string[] arguments = argv();
+    if (length(arguments) != 2) {
+        eprint("usage: rand_probe <cases-file>");
+        exit(1);
+    }
+    match (try_read_file(arguments[1])) {
+        Ok(text) {
+            string[] lines = split(text, "\n");
+            int count = length(lines);
+            if (count > 0 && lines[count - 1] == "") {
+                count--;
+            }
+            int index = 0;
+            while (index < count) {
+                string[] fields = split(lines[index], " ");
+                int seed = string_to_int(fields[0]);
+                int draws = string_to_int(fields[1]);
+                int bound = string_to_int(fields[2]);
+                int low = string_to_int(fields[3]);
+                int high = string_to_int(fields[4]);
+                print("case", seed, draws, bound, low, high);
+                RandState state = rand_seed(seed);
+                int draw = 0;
+                while (draw < draws) {
+                    print("next", rand_next(state));
+                    draw++;
+                }
+                draw = 0;
+                while (draw < draws) {
+                    match (rand_below(state, bound)) {
+                        Ok(value) {
+                            print("below", value);
+                        }
+                        Failed(message) {
+                            print("below failed", message);
+                        }
+                    }
+                    draw++;
+                }
+                draw = 0;
+                while (draw < draws) {
+                    match (rand_between(state, low, high)) {
+                        Ok(value) {
+                            print("between", value);
+                        }
+                        Failed(message) {
+                            print("between failed", message);
+                        }
+                    }
+                    draw++;
+                }
+                index++;
+            }
+        }
+        Failed(message) {
+            eprint(message);
+            exit(1);
+        }
+    }
+}

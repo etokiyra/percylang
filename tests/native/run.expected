@@ -1,0 +1,5 @@
+hello two words
+echo 0
+true 0
+false 1
+missing fork/exec /definitely/missing: no such file or directory

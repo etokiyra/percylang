@@ -153,7 +153,7 @@ func TestPurrPcyTestCommand(t *testing.T) {
 // and run tests even though it has no executable main of its own.
 func TestPurrPcyTestCommandLibraryProject(t *testing.T) {
 	requireToolchain(t)
-	executable := buildPurrPcyWithGo(t)
+	executable := nativeSeedToolchain(t)
 
 	project := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(project, "src"), 0o755); err != nil {

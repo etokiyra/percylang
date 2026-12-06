@@ -1,0 +1,33 @@
+wrote true
+read 11
+alpha
+beta
+--
+lines wrote true
+lines read 5
+x
+
+z
+--
+bytes wrote true
+bytes read raw
+empty wrote true
+empty read 0
+empty lines 0
+exists file true
+exists missing false
+info file true true false 11
+info missing false false false 0
+mkdir true
+mkdir again true
+inner wrote true
+inner
+--
+names 1 inner.txt
+missing names failed
+size file 11
+size missing -1
+cwd true
+missing read failed
+bad write failed
+exists after cleanup false

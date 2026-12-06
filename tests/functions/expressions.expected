@@ -1,0 +1,20 @@
+=== literal pool ===
+static const pcy_string pcy_literal_1 = { 1, "a" };
+static const pcy_string pcy_literal_2 = { 1, "b" };
+
+=== functions ===
+void pcy_fn_main(void) {
+    int64_t pcy_var_a = pcy_rt_i64_sub(pcy_rt_i64_add(1, pcy_rt_i64_mul(2, 3)), pcy_rt_i64_mod(pcy_rt_i64_div(4, 2), 3));
+    int64_t pcy_var_b = pcy_rt_i64_mul(pcy_rt_i64_add(1, 2), 3);
+    bool pcy_var_c = (((1 < 2) && (3 >= 3)) || (4 != 5));
+    int64_t pcy_var_d = (pcy_rt_i64_shl(1, 3) | ((7 & 5) ^ (~2)));
+    int64_t pcy_var_e = pcy_rt_i64_neg(pcy_var_a);
+    pcy_rt_i64_add_assign(&(pcy_var_a), 2);
+    pcy_rt_i64_sub_assign(&(pcy_var_a), 1);
+    pcy_rt_i64_post_inc(&(pcy_var_a));
+    pcy_rt_i64_pre_dec(&(pcy_var_a));
+    double pcy_var_f = (1.5 + 2.5);
+    const pcy_string * pcy_var_s = pcy_rt_string_concat((&pcy_literal_1), (&pcy_literal_2));
+    (pcy_rt_print_int(pcy_var_a), pcy_rt_print_space(), pcy_rt_print_int(pcy_var_b), pcy_rt_print_space(), pcy_rt_print_bool(pcy_var_c), pcy_rt_print_space(), pcy_rt_print_int(pcy_var_d), pcy_rt_print_space(), pcy_rt_print_int(pcy_var_e), pcy_rt_print_space(), pcy_rt_print_float(pcy_var_f), pcy_rt_print_space(), pcy_rt_print_string(pcy_var_s), pcy_rt_print_newline());
+}
+

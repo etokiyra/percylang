@@ -13,12 +13,19 @@
 // path, and exits 1 when any file would change, which is the CI form.
 // Symbolic links are not followed, so a walk cannot cycle.
 
+import "std/fs.pcy";
 import "../selfhost/lexer/lexer.pcy";
 import "../selfhost/parser/parser.pcy";
 
 public union FmtResult {
-    Ok { string text; }
-    Failed { int line; int column; string message; }
+    Ok {
+        string text;
+    }
+    Failed {
+        int line;
+        int column;
+        string message;
+    }
 }
 
 struct FmtToken {
@@ -36,16 +43,23 @@ struct FmtScanner {
 }
 
 union FmtScanResult {
-    Ok { FmtToken[] tokens; int count; }
-    Failed { int line; int column; string message; }
+    Ok {
+        FmtToken[] tokens;
+        int count;
+    }
+    Failed {
+        int line;
+        int column;
+        string message;
+    }
 }
 
 fn fmt_is_ident_start(int octet) -> bool {
-    return (octet >= 65 && octet <= 90) || (octet >= 97 && octet <= 122) || octet == 95;
+    return(octet >= 65 && octet <= 90) ||(octet >= 97 && octet <= 122) || octet == 95;
 }
 
 fn fmt_is_ident_part(int octet) -> bool {
-    return fmt_is_ident_start(octet) || (octet >= 48 && octet <= 57);
+    return fmt_is_ident_start(octet) ||(octet >= 48 && octet <= 57);
 }
 
 fn fmt_is_digit(int octet) -> bool {
@@ -53,7 +67,7 @@ fn fmt_is_digit(int octet) -> bool {
 }
 
 fn fmt_is_hex(int octet) -> bool {
-    return fmt_is_digit(octet) || (octet >= 65 && octet <= 70) || (octet >= 97 && octet <= 102);
+    return fmt_is_digit(octet) ||(octet >= 65 && octet <= 70) ||(octet >= 97 && octet <= 102);
 }
 
 fn fmt_advance(FmtScanner scanner) -> int {
@@ -71,7 +85,7 @@ fn fmt_advance(FmtScanner scanner) -> int {
 fn fmt_peek(FmtScanner scanner, int offset) -> int {
     int index = scanner.position + offset;
     if (index < 0 || index >= scanner.size) {
-        return -1;
+        return-1;
     }
     return scanner.source[index];
 }
@@ -85,15 +99,18 @@ fn fmt_fail(FmtScanner scanner, string message) -> FmtScanResult {
 }
 
 fn fmt_scan_string(FmtScanner scanner) -> FmtScanResult {
-    fmt_advance(scanner); // opening quote
+    fmt_advance(scanner);
+    // opening quote
     bool closed = false;
     while (scanner.position < scanner.size && !closed) {
         int octet = fmt_advance(scanner);
-        if (octet == 92) { // backslash
+        if (octet == 92) {
+            // backslash
             if (scanner.position < scanner.size) {
                 fmt_advance(scanner);
             }
-        } else if (octet == 34) { // quote
+        } else if (octet == 34) {
+            // quote
             closed = true;
         } else if (octet == 10) {
             return fmt_fail(scanner, "newline in string literal");
@@ -102,22 +119,29 @@ fn fmt_scan_string(FmtScanner scanner) -> FmtScanResult {
     if (!closed) {
         return fmt_fail(scanner, "unterminated string literal");
     }
-    return FmtScanResult.Ok { tokens = new FmtToken[0], count = 0 };
+    return FmtScanResult.Ok {
+        tokens = new FmtToken[0],
+        count = 0
+    };
 }
 
 fn fmt_scan_number(FmtScanner scanner) {
-    if (fmt_peek(scanner, 0) == 48 && (fmt_peek(scanner, 1) == 120 || fmt_peek(scanner, 1) == 88)) {
-        fmt_advance(scanner); // 0
-        fmt_advance(scanner); // x
+    if (fmt_peek(scanner, 0) == 48 &&(fmt_peek(scanner, 1) == 120 || fmt_peek(scanner, 1) == 88)) {
+        fmt_advance(scanner);
+        // 0
+        fmt_advance(scanner);
+        // x
         while (scanner.position < scanner.size && fmt_is_hex(fmt_peek(scanner, 0))) {
             fmt_advance(scanner);
         }
         return;
     }
-    if (fmt_peek(scanner, 0) == 48 && (fmt_peek(scanner, 1) == 98 || fmt_peek(scanner, 1) == 66)) {
-        fmt_advance(scanner); // 0
-        fmt_advance(scanner); // b
-        while (scanner.position < scanner.size && (fmt_peek(scanner, 0) == 48 || fmt_peek(scanner, 0) == 49)) {
+    if (fmt_peek(scanner, 0) == 48 &&(fmt_peek(scanner, 1) == 98 || fmt_peek(scanner, 1) == 66)) {
+        fmt_advance(scanner);
+        // 0
+        fmt_advance(scanner);
+        // b
+        while (scanner.position < scanner.size &&(fmt_peek(scanner, 0) == 48 || fmt_peek(scanner, 0) == 49)) {
             fmt_advance(scanner);
         }
         return;
@@ -126,7 +150,8 @@ fn fmt_scan_number(FmtScanner scanner) {
         fmt_advance(scanner);
     }
     if (scanner.position < scanner.size && fmt_peek(scanner, 0) == 46 && fmt_is_digit(fmt_peek(scanner, 1))) {
-        fmt_advance(scanner); // '.'
+        fmt_advance(scanner);
+        // '.'
         while (scanner.position < scanner.size && fmt_is_digit(fmt_peek(scanner, 0))) {
             fmt_advance(scanner);
         }
@@ -136,47 +161,121 @@ fn fmt_scan_number(FmtScanner scanner) {
 fn fmt_two_char_operator(FmtScanner scanner) -> string {
     int first = fmt_peek(scanner, 0);
     int second = fmt_peek(scanner, 1);
-    if (first == 45 && second == 62) { return "->"; }
-    if (first == 38 && second == 38) { return "&&"; }
-    if (first == 124 && second == 124) { return "||"; }
-    if (first == 61 && second == 61) { return "=="; }
-    if (first == 33 && second == 61) { return "!="; }
-    if (first == 60 && second == 61) { return "<="; }
-    if (first == 62 && second == 61) { return ">="; }
-    if (first == 60 && second == 60) { return "<<"; }
-    if (first == 62 && second == 62) { return ">>"; }
-    if (first == 43 && second == 61) { return "+="; }
-    if (first == 45 && second == 61) { return "-="; }
-    if (first == 43 && second == 43) { return "++"; }
-    if (first == 45 && second == 45) { return "--"; }
-    if (first == 46 && second == 46) { return ".."; }
+    if (first == 45 && second == 62) {
+        return "->";
+    }
+    if (first == 38 && second == 38) {
+        return "&&";
+    }
+    if (first == 124 && second == 124) {
+        return "||";
+    }
+    if (first == 61 && second == 61) {
+        return "==";
+    }
+    if (first == 33 && second == 61) {
+        return "!=";
+    }
+    if (first == 60 && second == 61) {
+        return "<=";
+    }
+    if (first == 62 && second == 61) {
+        return ">=";
+    }
+    if (first == 60 && second == 60) {
+        return "<<";
+    }
+    if (first == 62 && second == 62) {
+        return ">>";
+    }
+    if (first == 43 && second == 61) {
+        return "+=";
+    }
+    if (first == 45 && second == 61) {
+        return "-=";
+    }
+    if (first == 43 && second == 43) {
+        return "++";
+    }
+    if (first == 45 && second == 45) {
+        return "--";
+    }
+    if (first == 46 && second == 46) {
+        return "..";
+    }
     return "";
 }
 
 fn fmt_is_single_operator(int octet) -> bool {
-    if (octet == 43) { return true; } // +
-    if (octet == 45) { return true; } // -
-    if (octet == 42) { return true; } // *
-    if (octet == 47) { return true; } // /
-    if (octet == 37) { return true; } // %
-    if (octet == 61) { return true; } // =
-    if (octet == 60) { return true; } // <
-    if (octet == 62) { return true; } // >
-    if (octet == 33) { return true; } // !
-    if (octet == 126) { return true; } // ~
-    if (octet == 38) { return true; } // &
-    if (octet == 124) { return true; } // |
-    if (octet == 94) { return true; } // ^
-    if (octet == 40) { return true; } // (
-    if (octet == 41) { return true; } // )
-    if (octet == 123) { return true; } // {
-    if (octet == 125) { return true; } // }
-    if (octet == 91) { return true; } // [
-    if (octet == 93) { return true; } // ]
-    if (octet == 44) { return true; } // ,
-    if (octet == 46) { return true; } // .
-    if (octet == 59) { return true; } // ;
-    if (octet == 58) { return true; } // :
+    if (octet == 43) {
+        return true;
+    } // +
+    if (octet == 45) {
+        return true;
+    } // -
+    if (octet == 42) {
+        return true;
+    } // *
+    if (octet == 47) {
+        return true;
+    } // /
+    if (octet == 37) {
+        return true;
+    } // %
+    if (octet == 61) {
+        return true;
+    } // =
+    if (octet == 60) {
+        return true;
+    } // <
+    if (octet == 62) {
+        return true;
+    } // >
+    if (octet == 33) {
+        return true;
+    } // !
+    if (octet == 126) {
+        return true;
+    } // ~
+    if (octet == 38) {
+        return true;
+    } // &
+    if (octet == 124) {
+        return true;
+    } // |
+    if (octet == 94) {
+        return true;
+    } // ^
+    if (octet == 40) {
+        return true;
+    } // (
+    if (octet == 41) {
+        return true;
+    } // )
+    if (octet == 123) {
+        return true;
+    } // {
+    if (octet == 125) {
+        return true;
+    } // }
+    if (octet == 91) {
+        return true;
+    } // [
+    if (octet == 93) {
+        return true;
+    } // ]
+    if (octet == 44) {
+        return true;
+    } // ,
+    if (octet == 46) {
+        return true;
+    } // .
+    if (octet == 59) {
+        return true;
+    } // ;
+    if (octet == 58) {
+        return true;
+    } // :
     return false;
 }
 
@@ -211,35 +310,35 @@ fn fmt_scan_tokens(string source) -> FmtScanResult {
         int start = scanner.position;
         int first = fmt_peek(scanner, 0);
 
-        if (first == 47 && fmt_peek(scanner, 1) == 47) { // //
+        if (first == 47 && fmt_peek(scanner, 1) == 47) {
+            // //
             while (scanner.position < scanner.size && fmt_peek(scanner, 0) != 10) {
                 fmt_advance(scanner);
             }
             push(tokens, FmtToken {
-                text = substring(source, start, scanner.position),
-                newlines_before = newlines,
-                comment = true
+                text = substring(source, start, scanner.position), newlines_before = newlines, comment = true
             });
-        } else if (first == 34) { // string
+        } else if (first == 34) {
+            // string
             FmtScanResult scanned_string = fmt_scan_string(scanner);
             match (scanned_string) {
                 Failed(line, column, message) {
-                    return FmtScanResult.Failed { line = line, column = column, message = message };
+                    return FmtScanResult.Failed {
+                        line = line,
+                        column = column,
+                        message = message
+                    };
                 }
                 Ok(ignored, ignored_count) {
                 }
             }
             push(tokens, FmtToken {
-                text = substring(source, start, scanner.position),
-                newlines_before = newlines,
-                comment = false
+                text = substring(source, start, scanner.position), newlines_before = newlines, comment = false
             });
         } else if (fmt_is_digit(first)) {
             fmt_scan_number(scanner);
             push(tokens, FmtToken {
-                text = substring(source, start, scanner.position),
-                newlines_before = newlines,
-                comment = false
+                text = substring(source, start, scanner.position), newlines_before = newlines, comment = false
             });
         } else if (fmt_is_ident_start(first)) {
             fmt_advance(scanner);
@@ -247,9 +346,7 @@ fn fmt_scan_tokens(string source) -> FmtScanResult {
                 fmt_advance(scanner);
             }
             push(tokens, FmtToken {
-                text = substring(source, start, scanner.position),
-                newlines_before = newlines,
-                comment = false
+                text = substring(source, start, scanner.position), newlines_before = newlines, comment = false
             });
         } else {
             string pair = fmt_two_char_operator(scanner);
@@ -257,16 +354,12 @@ fn fmt_scan_tokens(string source) -> FmtScanResult {
                 fmt_advance(scanner);
                 fmt_advance(scanner);
                 push(tokens, FmtToken {
-                    text = pair,
-                    newlines_before = newlines,
-                    comment = false
+                    text = pair, newlines_before = newlines, comment = false
                 });
             } else if (fmt_is_single_operator(first)) {
                 fmt_advance(scanner);
                 push(tokens, FmtToken {
-                    text = substring(source, start, scanner.position),
-                    newlines_before = newlines,
-                    comment = false
+                    text = substring(source, start, scanner.position), newlines_before = newlines, comment = false
                 });
             } else {
                 return fmt_fail(scanner, "unexpected character");
@@ -274,7 +367,10 @@ fn fmt_scan_tokens(string source) -> FmtScanResult {
         }
     }
 
-    return FmtScanResult.Ok { tokens = tokens, count = length(tokens) };
+    return FmtScanResult.Ok {
+        tokens = tokens,
+        count = length(tokens)
+    };
 }
 
 struct FmtWriter {
@@ -329,36 +425,32 @@ fn fmt_unary_prefix(string text, string previous) -> bool {
         return true;
     }
     if (text == "-") {
-        if (previous == "") { return true; }
-        if (previous == "(" || previous == "[" || previous == "{" || previous == "," ||
-            previous == "=" || previous == ":" || previous == ";" || previous == "return") {
+        if (previous == "") {
+            return true;
+        }
+        if (previous == "(" || previous == "[" || previous == "{" || previous == "," || previous == "=" || previous == ":" || previous == ";" || previous == "return") {
             return true;
         }
         return false;
     }
     if (text == "++" || text == "--") {
-        return !fmt_word_like(previous) && previous != ")" && previous != "]";
+        return!fmt_word_like(previous) && previous != ")" && previous != "]";
     }
     return false;
 }
 
 fn fmt_needs_space_before_word(string previous) -> bool {
-    if (previous == "") { return false; }
-    if (previous == "(" || previous == "[" || previous == "." || previous == "{" ||
-        previous == "!" || previous == "~" || previous == "++" || previous == "--" ||
-        previous == ".." || previous == "unary-") {
+    if (previous == "") {
+        return false;
+    }
+    if (previous == "(" || previous == "[" || previous == "." || previous == "{" || previous == "!" || previous == "~" || previous == "++" || previous == "--" || previous == ".." || previous == "unary-") {
         return false;
     }
     return true;
 }
 
 fn fmt_needs_newline_after_close(string next) -> bool {
-    if (next == "else" || next == ";" || next == "," || next == ")" || next == "]" ||
-        next == "." || next == ".." || next == "+" || next == "-" || next == "*" ||
-        next == "/" || next == "%" || next == "=" || next == "==" || next == "!=" ||
-        next == "<" || next == "<=" || next == ">" || next == ">=" || next == "&&" ||
-        next == "||" || next == "&" || next == "|" || next == "^" || next == "<<" ||
-        next == ">>" || next == "+=" || next == "-=" || next == "->" || next == ":") {
+    if (next == "else" || next == ";" || next == "," || next == ")" || next == "]" || next == "." || next == ".." || next == "+" || next == "-" || next == "*" || next == "/" || next == "%" || next == "=" || next == "==" || next == "!=" || next == "<" || next == "<=" || next == ">" || next == ">=" || next == "&&" || next == "||" || next == "&" || next == "|" || next == "^" || next == "<<" || next == ">>" || next == "+=" || next == "-=" || next == "->" || next == ":") {
         return false;
     }
     return true;
@@ -367,12 +459,20 @@ fn fmt_needs_newline_after_close(string next) -> bool {
 fn fmt_format(string source) -> FmtResult {
     match (lex(source)) {
         Failure(line, column, message) {
-            return FmtResult.Failed { line = line, column = column, message = message };
+            return FmtResult.Failed {
+                line = line,
+                column = column,
+                message = message
+            };
         }
         Success(tokens, token_count) {
             match (parse(tokens, token_count)) {
                 Failure(error) {
-                    return FmtResult.Failed { line = error.line, column = error.column, message = error.message };
+                    return FmtResult.Failed {
+                        line = error.line,
+                        column = error.column,
+                        message = error.message
+                    };
                 }
                 Success(program, expression_count, type_ref_count) {
                 }
@@ -382,7 +482,11 @@ fn fmt_format(string source) -> FmtResult {
 
     match (fmt_scan_tokens(source)) {
         Failed(line, column, message) {
-            return FmtResult.Failed { line = line, column = column, message = message };
+            return FmtResult.Failed {
+                line = line,
+                column = column,
+                message = message
+            };
         }
         Ok(tokens, count) {
             FmtWriter writer = FmtWriter {
@@ -521,8 +625,7 @@ fn fmt_format(string source) -> FmtResult {
                     }
                     fmt_emit(writer, text);
                     previous = text;
-                } else if ((text == "++" || text == "--") &&
-                    (fmt_word_like(previous) || previous == ")" || previous == "]")) {
+                } else if ((text == "++" || text == "--") &&(fmt_word_like(previous) || previous == ")" || previous == "]")) {
                     writer.pending_space = false;
                     fmt_emit(writer, text);
                     writer.pending_space = false;
@@ -546,31 +649,20 @@ fn fmt_format(string source) -> FmtResult {
             if (!writer.line_start) {
                 fmt_newline(writer);
             }
-            return FmtResult.Ok { text = writer.output };
+            return FmtResult.Ok {
+                text = writer.output
+            };
         }
     }
 }
 
 fn fmt_help_text() -> string {
-    return "Percy formatter\n" +
-        "\n" +
-        "Usage:\n" +
-        "  purr fmt <path>... [--check]\n" +
-        "\n" +
-        "Each file is rewritten in canonical form; each directory contributes\n" +
-        "every .pcy file beneath it, in sorted depth-first order. Symbolic\n" +
-        "links are not followed. With --check nothing is written, each file\n" +
-        "that would change is printed, and the command exits 1.\n" +
-        "\n" +
-        "Options:\n" +
-        "  --check     Check only; do not write\n" +
-        "  -h, --help  Show this help";
+    return "Percy formatter\n" + "\n" + "Usage:\n" + "  purr fmt <path>... [--check]\n" + "\n" + "Each file is rewritten in canonical form; each directory contributes\n" + "every .pcy file beneath it, in sorted depth-first order. Symbolic\n" + "links are not followed. With --check nothing is written, each file\n" + "that would change is printed, and the command exits 1.\n" + "\n" + "Options:\n" + "  --check     Check only; do not write\n" + "  -h, --help  Show this help";
 }
 
 fn fmt_report_failure(string file, int line, int column, string message) {
     if (line > 0) {
-        eprint("purr fmt: " + file + ":" + test_number(line) + ":" +
-            test_number(column) + ": " + message);
+        eprint("purr fmt: " + file + ":" + test_number(line) + ":" + test_number(column) + ": " + message);
     } else {
         eprint("purr fmt: " + message);
     }
@@ -600,9 +692,10 @@ fn fmt_has_suffix(string text, string suffix) -> bool {
 }
 
 // fmt_collect appends the files selected by one input path. A top-level file
-// is always accepted; files found under a directory must end in ".pcy".
-// Symbolic links are skipped. It returns "" on success or one diagnostic.
-fn fmt_collect(string path, bool require_suffix, string[] files) -> string {
+// is always accepted; a directory contributes its regular ".pcy" files through
+// std/fs's sorted depth-first walk, which never follows symbolic links. It
+// returns "" on success or one diagnostic.
+fn fmt_collect(string path, string[] files) -> string {
     match (try_file_info(path)) {
         Missing {
             return path + ": no such file or directory";
@@ -615,31 +708,22 @@ fn fmt_collect(string path, bool require_suffix, string[] files) -> string {
                 return "";
             }
             if (is_directory) {
-                match (try_list_directory(path)) {
+                match (fs_walk_files(path)) {
                     Failed(message) {
                         return message;
                     }
-                    Ok(entries) {
+                    Ok(paths) {
                         int index = 0;
-                        while (index < length(entries)) {
-                            string child = path;
-                            if (length(child) > 0 && child[length(child) - 1] == 47) {
-                                child += entries[index];
-                            } else {
-                                child += "/" + entries[index];
-                            }
-                            string error = fmt_collect(child, true, files);
-                            if (error != "") {
-                                return error;
+                        while (index < length(paths)) {
+                            if (fmt_has_suffix(paths[index], ".pcy")) {
+                                push(files, paths[index]);
                             }
                             index++;
                         }
                     }
                 }
             } else if (is_file) {
-                if (!require_suffix || fmt_has_suffix(path, ".pcy")) {
-                    push(files, path);
-                }
+                push(files, path);
             }
         }
     }
@@ -681,7 +765,7 @@ public fn run_fmt_command() {
     string[] files = new string[0];
     index = 0;
     while (index < length(inputs)) {
-        string error = fmt_collect(inputs[index], false, files);
+        string error = fmt_collect(inputs[index], files);
         if (error != "") {
             eprint("purr fmt: " + error);
             exit(1);

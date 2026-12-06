@@ -1,0 +1,29 @@
+program
+  fn 1 1 default main
+    ret-none
+    block 1 11
+      while 2 5
+        bool 2 12 true
+        block 2 18
+          break 3 9
+      for 5 5
+        present
+          var 5 10 i
+            type-name 5 10 int
+            present
+              int 5 18 0
+        present
+          binary 5 21 5 23 <
+            ident 5 21 i
+            int 5 25 3
+        present
+          unary 5 28 5 29 ++ postfix
+            ident 5 28 i
+        block 5 33
+          if 6 9
+            binary 6 13 6 15 ==
+              ident 6 13 i
+              int 6 18 1
+            block 6 21
+              continue 7 13
+            absent

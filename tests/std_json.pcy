@@ -1,0 +1,102 @@
+import "std/json.pcy";
+
+fn show_decode(string label, JsonParseResult result) {
+    match (result) {
+        Ok(value) {
+            print(label, json_encode(value));
+        }
+        Failed(line, column, message) {
+            print(label + " failed", line, column, message);
+        }
+    }
+}
+
+fn main() {
+    print("null", json_encode(JsonValue.Null));
+    print("bools", json_encode(JsonValue.Bool {
+        value = true
+    }), json_encode(JsonValue.Bool {
+        value = false
+    }));
+    print("number", json_encode(JsonValue.Number {
+        value = -42
+    }));
+
+    string controls = "a\"b\\c" + bytes_to_string(new byte[] {
+        byte_from_int(1), byte_from_int(10), byte_from_int(9)
+    });
+    print("text", json_encode(JsonValue.Text {
+        value = controls
+    }));
+
+    JsonValue[] items = new JsonValue[5];
+    items[0] = JsonValue.Number {
+        value = 1
+    };
+    items[1] = JsonValue.Text {
+        value = "x"
+    };
+    items[2] = JsonValue.Bool {
+        value = true
+    };
+    items[3] = JsonValue.Null;
+    JsonValue[] inner = new JsonValue[1];
+    inner[0] = JsonValue.Number {
+        value = 2
+    };
+    items[4] = JsonValue.Array {
+        items = inner
+    };
+    print("array", json_encode(JsonValue.Array {
+        items = items
+    }));
+
+    string[] keys = new string[2];
+    keys[0] = "b";
+    keys[1] = "a";
+    JsonValue[] values = new JsonValue[2];
+    values[0] = JsonValue.Number {
+        value = 1
+    };
+    JsonValue[] flags = new JsonValue[1];
+    flags[0] = JsonValue.Bool {
+        value = true
+    };
+    values[1] = JsonValue.Array {
+        items = flags
+    };
+    print("object", json_encode(JsonValue.Object {
+        keys = keys, values = values
+    }));
+
+    show_decode("decode null", json_decode("null"));
+    show_decode("decode bool", json_decode(" true "));
+    show_decode("decode number", json_decode("-42"));
+    show_decode("decode text", json_decode("\"a\\\"b\\n\\u0041\""));
+    show_decode("decode array", json_decode("[1, true, null, \"x\"]"));
+    show_decode("decode object", json_decode("{\"a\": 1, \"b\": [2, 3]}"));
+    show_decode("decode nested", json_decode(" { \"a\" : { \"b\" : [ true , null ] } } "));
+
+    show_decode("empty", json_decode(""));
+    show_decode("bad literal", json_decode("tru"));
+    show_decode("unterminated string", json_decode("\"abc"));
+    show_decode("bad escape", json_decode("\"a\\q\""));
+    show_decode("surrogate", json_decode("\"\\ud800\""));
+    show_decode("leading zero", json_decode("01"));
+    show_decode("fraction", json_decode("1.5"));
+    show_decode("exponent", json_decode("1e3"));
+    show_decode("missing colon", json_decode("{\"a\" 1}"));
+    show_decode("array comma", json_decode("[1,]"));
+    show_decode("object comma", json_decode("{\"a\":1,}"));
+    show_decode("trailing", json_decode("1 2"));
+    show_decode("unterminated object", json_decode("{\"a\":1"));
+    show_decode("unterminated array", json_decode("[1"));
+
+    byte[] raw = new byte[] {
+        byte_from_int(34),
+        byte_from_int(97),
+        byte_from_int(10),
+        byte_from_int(34)
+    };
+    show_decode("raw newline", json_decode(bytes_to_string(raw)));
+}

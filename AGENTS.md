@@ -9,7 +9,27 @@ are **`.pcy`**. The repository is `etokiyra/percylang`; the local checkout is
 `~/Projects/percy`. `main` carries the Phase 10.42–10.81 checkpoint: the
 offline standard library, the Percy-written `purr` commands, production
 diagnostics, the hash-indexed native maps, and the selector peepholes, with the
-C bootstrap seed checked in under `bootstrap/`.
+native and C bootstrap seeds checked in under `bootstrap/`; on Linux x86-64 the
+first build needs neither Go nor a C compiler. The uncommitted working tree
+adds Phase 10.82 (`std/path.pcy`), Phase 10.83 (`std/sort.pcy`), Phase 10.84
+(`std/fs.pcy`), the Phase 10.85 toolchain consolidation, Phase 10.86
+(`std/os.pcy`), the Phase 10.87 native seed, the Phase 10.88 Go-free
+verification path, the Phase 10.89 corpus/CLI verification, and the Phase 10.90
+release gates and platform matrix, the Phase 10.91 parser corpus, the Phase 10.92
+checker corpus, the Phase 10.93 loader and codegen corpora, and the Phase 10.94
+model, declaration, and native-bad corpora, the Phase 10.95 function corpus, and
+the Phase 10.96 expression corpus, the Phase 10.97 platform seam and seed
+matrix, the Phase 10.98 syscall seam, the Phase 10.99 file/process syscall
+seam, the Phase 10.100 std-visible platform module, the Phase 10.101
+architecture encoder module, the Phase 10.102 selector dispatch seam, and the
+Phase 10.103 bytes module, the Phase 10.104 encoding module, the Phase 10.105
+CSV module, the Phase 10.106 JSON module, the Phase 10.107 clock/time modules,
+the Phase 10.108 self-build performance work, the Phase 10.109 unit-error
+corpus, the Phase 10.110 codegen directive corpus, the Phase 10.111
+loader-environment corpus, the Phase 10.112 output-accumulation directives, the
+Phase 10.113 math module, the Phase 10.114 text module, the Phase 10.115
+rand module, the Phase 10.116 format module, the Phase 10.117 set module, and
+the Phase 10.118 arity diagnostic.
 
 **Green:** `go test ./... -count=1 -timeout 60m` passes in full
 (`percy/checker`, `percy/cmd/purr`, `percy/codegen`, `percy/lexer`,
@@ -387,6 +407,397 @@ C bootstrap seed checked in under `bootstrap/`.
   2,918,000 to 2,697,016 bytes (7.6%) and a compiled map benchmark from 75,696
   to 67,504 bytes (10.8%), with self-build time unchanged within noise. The
   native corpus, self-build determinism, fixpoint, and full suite stay green.
+- Phase 10.82: `std/path.pcy`. `path_is_absolute`, `path_clean`, `path_join`,
+  `path_join_all`, `path_base`, `path_dir`, and `path_extension` implement pure
+  lexical POSIX path rules over byte strings; the `path_` prefix avoids the
+  shared-namespace collision with `std/string.pcy`'s `join` and the compiler's
+  loader `join_path`. Cleaning folds `.` and `..` lexically, keeps leading `..`
+  in relative paths, and never climbs above `/`. `tests/std_path.pcy` and `tests/native/stdpath.pcy` cover the
+  edges, the fully Percy-written loader pipeline runs the module
+  (`TestPercyLoaderStandardPathFullPipeline`), and
+  `TestStdPathMatchesFilepath` compares 400 generated cases plus fixed edges
+  with Go's `path/filepath` through both the C and native pipelines.
+- Phase 10.83: `std/sort.pcy`. `sort_int` and `sort_string` order arrays in
+  place with a stable merge sort, and `sorted_int`/`sorted_string` return fresh
+  sorted copies without changing the input. Ints sort by signed value and
+  strings bytewise, so `"A"` precedes `"a"` and prefixes precede longer
+  elements. `tests/std_sort.pcy` and `tests/native/stdsort.pcy` cover empty,
+  single, ordered, reversed, duplicate, and prefix cases; the fully
+  Percy-written loader pipeline runs the module
+  (`TestPercyLoaderStandardSortFullPipeline`, three modules); and
+  `TestStdSortMatchesGoSort` compares 300 generated integers and 300 generated
+  strings with Go's `sort.Ints`/`sort.Strings` through both pipelines.
+- Phase 10.84: `std/fs.pcy`. `fs_walk` lists every descendant in sorted
+  depth-first order, `fs_walk_files` keeps the regular files,
+  `fs_ensure_directory` creates missing parents, and `fs_remove_tree` deletes a
+  tree idempotently. Symbolic links are never followed: walks list links
+  without descending, `fs_walk_files` omits them, and `fs_remove_tree` removes
+  the link rather than its target. `tests/std_fs.pcy` and `tests/native/stdfs.pcy` cover the operations
+  and failures; the fully Percy-written loader pipeline runs the module
+  (`TestPercyLoaderStandardFsFullPipeline`, five modules); and
+  `TestStdFsMatchesWalk` compares random trees with an independent
+  operating-system walk through both pipelines and checks link-target safety.
+- Phase 10.85: toolchain and stdlib consolidation. `std/map.pcy`'s sorted-key
+  helpers call `std/sort.pcy` instead of a private insertion sort;
+  `purr/fmt.pcy` collects directory inputs through `std/fs`'s sorted
+  regular-file walk; `purr/doc.pcy` discovers modules through the same walk,
+  derives project-relative titles lexically, and creates output directories
+  through `std/fs` instead of local copies. The path and fs helpers gained
+  `path_`/`fs_` prefixes and the compiler-reserved runtime writers became
+  `runtime_write_executable`/`runtime_write_bytes`, because every public
+  declaration shares one program namespace with the toolchain. The bootstrap
+  seed was regenerated; the fmt, doc, map, path, sort, and fs tests stay green.
+- Phase 10.86: `std/os.pcy`. `os_env`/`os_env_or`, `os_run`,
+  `os_run_capture`, `os_temp_directory`, and `os_succeeded` wrap the
+  recoverable environment, process, and temporary-directory built-ins in
+  `OsEnvironment`, `OsRun`, `OsCapture`, and `OsTempDirectory` unions.
+  Processes run directly with inherited environment and streams; captured
+  streams have `/dev/null` stdin and the 16 MiB cap, and only start failures
+  are `Failed`. `tests/std_os.pcy` and `tests/native/stdos.pcy` cover unset and
+  invalid environment names, exits, missing programs, captured and empty
+  streams, and accepted/rejected temporary prefixes; the fully Percy-written
+  loader pipeline runs the module (`TestPercyLoaderStandardOsFullPipeline`,
+  six modules); and `TestStdOsMatchesSystem` compares environment, run,
+  capture, and temp behavior with the operating system through both pipelines.
+- Phase 10.87: the native bootstrap seed. `bootstrap/purr_seed_linux_amd64` is a
+  static ELF written by the native backend from `purr.pcy`, indexed by
+  `bootstrap/native_seed.toml` with its SHA-256 and `linux/amd64` platform.
+  `tools/install.sh` verifies and runs it on Linux x86-64, so the first build
+  needs no Go and no C compiler; other platforms or a missing/corrupt seed fall
+  back to the C seed. `TestNativeBootstrapSeedMatchesSource` regenerates the ELF
+  through the native backend and rejects drift, `TestNativeBootstrapSeedManifest`
+  checks the digest, and `TestInstallerUsesNativeSeedWithoutGoOrC` installs from
+  a PATH holding only basic shell utilities (no `go`, no `cc`, `CC=/nonexistent`)
+  and builds and runs a program with the installed binary.
+- Phase 10.88: Go-free verification. `tools/verify.sh` installs the toolchain
+  from the native seed, then builds and runs every fixture and
+  `tests/modules`, compares the output with the `.expected` files, and rebuilds
+  `purr.pcy` twice to check the native self-build fixpoint, using only a POSIX
+  shell and basic file utilities. `TestGoFreeVerificationInCleanCopy` copies
+  the shipped compiler, standard library, seeds, tools, and fixtures into a
+  clean directory and runs the script with a PATH that contains no Go and no C
+  compiler. Toolchain-dependent tests that do not compare against the Go
+  reference now start from the checked-in native seed (std crypto, AEAD,
+  bigint, DNS, ECDSA, HTTP, timeouts, X509; run temp cleanup, install and test
+  failures, native standard library, seed update, and the zero-dependency
+  rung); explicit Go-vs-Percy parity and oracle tests keep the Go pipeline.
+- Phase 10.89: corpus and CLI verification. Every `tests/native/*.pcy` program
+  now has a checked-in `<name>.expected` (stdout) plus optional `<name>.status`,
+  `<name>.stderr`, and `<name>.args`; `tools/update_native_expectations.sh`
+  regenerates them from the native seed, and `TestNativeProbeLowerCorpus`
+  compares the native run with both the C reference and the checked-in
+  expectation. `tools/verify.sh` runs all 93 corpus programs and compares
+  `help`, `new`+project `run`, `test`, `doc`, and `fmt` against checked-in
+  outputs under `tests/cli/`. `TestNativeSeedReleaseFlow` installs from the seed
+  in a clean copy with no Go or C compiler, scaffolds and runs a project, runs
+  its tests, and requires the seed-driven rebuild to be byte-identical.
+- Phase 10.90: release gates and the platform matrix. `tools/ci.sh` makes the
+  Go-free `tools/verify.sh` gate the primary acceptance path and then runs the
+  Go reference suite when Go is available; `.github/workflows/verify.yml` runs
+  a Go-free job with a PATH restricted to shell utilities and a reference job
+  (`go vet`, `gofmt`, `go test ./...`) with Boehm GC. `PLATFORMS.md` records the
+  supported matrix honestly: only Linux x86-64 produces runnable programs today,
+  because the native backend emits x86-64 ELF and the runtime makes Linux
+  syscalls; the C seed builds the compiler on another host but does not change
+  the target. The plan covers the platform seam, an AArch64 backend,
+  `bootstrap/seeds/<os>_<arch>/` selection, and a per-platform CI matrix.
+- Phase 10.91: the first ported reference corpus. `tests/parser/` holds 27
+  checked-in parser cases (valid canonical AST renderings and lexical/syntax
+  diagnostics) with expectations generated from the Percy-written parser by
+  `tools/update_parser_expectations.sh`. `tools/verify.sh` builds
+  `selfhost/parse.pcy` with the installed toolchain and checks every case
+  without Go; `TestParserCorpusMatchesReference` parses the same cases with the
+  Go reference and requires byte-identical output, keeping the Go differential
+  test as the cross-check. The corpus is ASCII-only so columns and quoted text
+  compare exactly.
+- Phase 10.92: the checker corpus. `tests/checker/` holds 30 checked-in cases
+  (16 valid programs and 14 diagnostics, including a two-module visibility
+  case) with expectations generated from the Percy-written checker driver,
+  `selfhost/check.pcy`, by `tools/update_checker_expectations.sh`. Each case
+  supplies `input.txt` and an optional `<name>.import.pcy` as `input2.txt`
+  (empty otherwise, which is inert). `tools/verify.sh` builds the checker with
+  the installed toolchain and checks every case without Go;
+  `TestCheckerCorpusMatchesReference` checks the same cases with the Go
+  reference and requires byte-identical rendering. The corpus is ASCII-only.
+- Phase 10.93: loader and codegen corpora. `tests/loader/` holds 13 module
+  trees (single file, chains, diamonds, duplicates, relative and normalized
+  spellings, nested directories, cycles, missing imports, outside-root
+  traversal, lex and parse errors, and a missing root) whose loader rendering
+  is checked in with the corpus path as a `%LOADER%` placeholder;
+  `tools/update_loader_expectations.sh` regenerates them and
+  `TestLoaderCorpusMatchesReference` compares them with the reference loader.
+  `tests/codegen/` holds 5 complete C units (minimal, printing, structs, enums,
+  and collections) emitted through `selfhost/loadunit.pcy`;
+  `tools/update_codegen_expectations.sh` regenerates them and
+  `TestCodegenCorpusMatchesReference` generates the same units with the
+  reference loader, checker, and generator. `tools/verify.sh` runs both groups
+  with no Go.
+- Phase 10.94: model, declaration, and native-bad corpora. `tests/semantics/`
+  holds 5 checked-in semantic-model renderings and `tests/declarations/` 4
+  declaration-section renderings, generated by `selfhost/semantics.pcy` and
+  `selfhost/declarations.pcy` through
+  `tools/update_model_expectations.sh`; the Go cross-checks compare them with
+  `referenceModel` and `referenceDeclarations`. The 7
+  `tests/native/bad/*.pcy` lowering diagnostics now have checked-in
+  `%BAD%`-placeholder expectations generated by
+  `tools/update_native_bad_expectations.sh`, and
+  `TestNativeProbeLowerFailures` reads them instead of hardcoded message
+  tables. `tools/verify.sh` runs all three groups with no Go.
+- Phase 10.95: the function-body corpus, covering the expression and call
+  emitters. `tests/functions/` holds 5 checked-in cases (expressions and every
+  operator family, direct and nested calls, a cross-module call, control flow
+  with enum/union matches, and struct/array/map rendering). Expectations are
+  the literal pool plus `=== functions ===` bodies emitted by
+  `selfhost/functions.pcy`, regenerated by
+  `tools/update_function_expectations.sh`;
+  `TestFunctionsCorpusMatchesReference` reconstructs the same text from the
+  reference generator’s pool and definitions and requires byte equality.
+  `tools/verify.sh` runs the group with no Go.
+- Phase 10.96: the line-level expression corpus. `tests/expressions/` holds 6
+  checked-in cases from `selfhost/expressions.pcy` (all operators and call
+  shapes, cross-module calls, control flow, struct/array/map/member/index
+  kinds, and literals). The expectation is the full `expr`/`fail` line stream
+  plus the literal pool, regenerated by
+  `tools/update_expression_expectations.sh`.
+  `TestExpressionsCorpusMatchesReference` rebuilds the expected lines with
+  `referenceExpressions`, checks every line’s kind and position and every
+  compared rendering, and compares the pool with the reference literal pool.
+  `tools/verify.sh` runs the group with no Go.
+
+- Phase 10.97: the platform seam and seed matrix. `selfhost/native/platform.pcy`
+  now owns the ELF class, data encoding, machine value, segment bases, page
+  size, and header size, and `selfhost/native/elf.pcy` consumes them; the seed
+  remains byte-identical aside from the compiler's changed code, and the native
+  fixpoint holds. Seeds moved to `bootstrap/seeds/<os>_<arch>/{purr_seed,
+  seed.toml}`; `tools/install.sh` and the new
+  `tools/update_native_seed.sh` select the directory from `uname`, and
+  `PERCY_NATIVE_SEED_DIR` overrides it. Only `linux_amd64` is populated; the
+  selector encodings and runtime syscall numbers remain x86-64-specific, which
+  is the next seam step before an AArch64 target.
+- Phase 10.98: the syscall seam. `selfhost/native/platform.pcy` now owns the
+  `mmap`, `write`, `exit`, and `exit_group` syscall numbers, and the heap,
+  `print`/`eprint`, and `exit` shells consume them through `syscall_*`
+  functions. The compiled ELFs for `fizzbuzz`, `std_string`, and `maps` are
+  byte-identical before and after, and the native self-build fixpoint holds.
+  The remaining file/process/network syscall numbers and the selector's
+  x86-64 instruction encodings still live in `runtime.pcy` and `selector.pcy`.
+  The AArch64 selector and `bootstrap/seeds/linux_aarch64/` are blocked in this
+  environment: only `qemu-system-x86_64` is installed, so an arm64 artifact
+  cannot be executed or verified, and an unverified seed is not acceptable.
+- Phase 10.99: the file, process, and polling syscall seam. `platform.pcy` now
+  defines every syscall number `runtime.pcy` uses for files, directories,
+  processes, polling, and randomness: open, read, close, stat, fstat, lstat,
+  poll, lseek, access, dup2, fork, execve, wait4, kill, getcwd, mkdir, rmdir,
+  unlink, umask, getdents64, pipe2, and getrandom, plus mmap, write, exit, and
+  exit_group. Compiled ELFs for 13 fixtures covering files, directories,
+  processes, captures, and temporary directories are byte-identical before and
+  after; the native fixpoint holds; both seeds were regenerated.
+  `TestNativeRuntimeSyscallsComeFromPlatform` rejects a reintroduced literal.
+  Network and clock syscall numbers live in `std/net.pcy` as user-space
+  constants and need a std-visible platform module, which remains open.
+- Phase 10.100: the std-visible platform module. `std/platform.pcy` exposes the
+  Linux x86-64 clock, poll, socket, close, read/write, address-family, and
+  socket-type constants through `linux_*` functions, and `std/net.pcy` imports
+  it instead of spelling inline syscall numbers.
+  `TestStdNetSyscallsUsePlatform` rejects a reintroduced literal, the HTTP, DNS,
+  and timeout tests pass through both pipelines, and both seeds were
+  regenerated with the larger module set. The module is Linux x86-64 only and
+  carries exactly the constants `std/net` uses; `sendto`, `recvfrom`, and
+  `setsockopt` are added when used.
+- Phase 10.101: the architecture encoder module. `selfhost/native/buffer.pcy`
+  now holds the `Bytes` buffer and its byte/hex/integer/string appenders, and
+  `selfhost/native/x86_64.pcy` holds the instruction-byte encoders
+  (`push_slot_operand`, the mov/cmp/idiv/ucomisd forms, syscall argument
+  registers, `movabs_rax`, and the 32/64-bit patchers). `selector.pcy` imports
+  both; `elf.pcy` and `native.pcy` import the buffer. Compiled ELFs for
+  arithmetic, strings, maps, files, processes, captures, directories, and temp
+  directories are byte-identical before and after, the native fixpoint holds,
+  and both seeds were regenerated. Frame layout, scene walking, and the
+  instruction-to-sequence lowering remain in `selector.pcy` and are the next
+  architecture-specific pieces; the AArch64 module is still blocked by the
+  missing arm64 runner.
+- Phase 10.102: the selector dispatch seam. `selector.pcy` is now a small
+  target dispatcher: it imports the architecture module and forwards
+  `select_scene` to `x86_64_select_scene`. All scene lowering, frame layout,
+  instruction-to-sequence lowering, and byte encoders live in
+  `selfhost/native/x86_64.pcy`, which imports the architecture-neutral
+  `buffer.pcy` and the scene types. Compiled ELFs for arithmetic, strings,
+  maps, files, processes, captures, directories, and temp directories are
+  byte-identical before and after, the native fixpoint holds, and both seeds
+  were regenerated. Registering a second target now means adding an
+  architecture module with the same entry point and a dispatch branch; the
+  AArch64 module itself remains blocked by the missing arm64 runner.
+- Phase 10.103: `std/bytes.pcy`. `bytes_index_of`, `bytes_contains`,
+  `bytes_slice`, `bytes_concat`, `bytes_equal`, `bytes_hex`, and
+  `bytes_from_hex` provide content-based byte-array helpers; array results are
+  fresh, and decoding returns a `BytesDecode` union with deterministic odd-length
+  and non-hex failures. `tests/std_bytes.pcy` and `tests/native/stdbytes.pcy`
+  cover empty arrays and needles, overlapping needles, slices, concatenation,
+  alias independence, equality, hex round trips, and both failure paths; the
+  fully Percy-written pipeline runs the module
+  (`TestPercyLoaderStandardBytesFullPipeline`, two modules). The standard
+  library now has eighteen modules, and the Go-free verifier picks up the new
+  fixture and corpus program automatically.
+- Phase 10.104: `std/encoding.pcy`. `base64_encode` and `base64_decode` provide
+  standard RFC 4648 base64 with `=` padding; decoding accepts padded and
+  unpadded text and returns a `Base64Decode` union for invalid lengths,
+  non-alphabet bytes, and misplaced padding. `tests/std_encoding.pcy` and
+  `tests/native/stdencoding.pcy` cover the RFC vectors, all 256 byte values, a
+  full round trip, unpadded and empty input, and every failure path; the fully
+  Percy-written pipeline runs the module
+  (`TestPercyLoaderStandardEncodingFullPipeline`, three modules). The standard
+  library now has nineteen modules, and the Go-free verifier picks up the new
+  fixture and corpus program automatically.
+- Phase 10.105: `std/csv.pcy`. `csv_encode_row`, `csv_encode`, and `csv_parse`
+  provide RFC 4180-style records over `string[][]`; fields containing commas,
+  quotes, CR, or LF are quoted with doubled quotes, parsing accepts LF/CRLF and
+  multiline quoted fields, and malformed input returns a `CsvResult` with the
+  first error's line, column, and message. `tests/std_csv.pcy` and
+  `tests/native/stdcsv.pcy` cover encoding, quoted/multiline/CRLF/empty/
+  blank-line/trailing-comma parsing, and all three failures; the fully
+  Percy-written pipeline runs the module
+  (`TestPercyLoaderStandardCsvFullPipeline`, three modules). The standard
+  library now has twenty modules, and the Go-free verifier picks up the new
+  fixture and corpus program automatically.
+- Phase 10.106: `std/json.pcy`. `JsonValue` (`Null`, `Bool`, integer `Number`,
+  `Text`, ordered `Array`, ordered `Object`), `json_encode`, and `json_decode`
+  provide deterministic JSON with a `JsonParseResult` carrying one-based error
+  positions. Encoding escapes control bytes; decoding accepts `\u` escapes as
+  UTF-8 and rejects fractional/exponent numbers, surrogate escapes, and nesting
+  deeper than 128 with deterministic messages. `tests/std_json.pcy` and
+  `tests/native/stdjson.pcy` cover every kind, ordered objects, nested round
+  trips, whitespace, and fifteen failure paths; the fully Percy-written pipeline
+  runs the module (`TestPercyLoaderStandardJsonFullPipeline`, three modules).
+  The standard library now has twenty-one modules, and the Go-free verifier
+  picks up the new fixture and corpus program automatically.
+- Phase 10.107: `std/clock.pcy` and `std/time.pcy`. `clock_now_millis` reads
+  `CLOCK_MONOTONIC` through the trusted syscall surface, and `std/net`'s
+  `net_now_millis` now delegates to it. The trust rule was extended from
+  `std/net.pcy` to `std/clock.pcy` in both checkers. `time_format_rfc3339`
+  renders UTC timestamps (including negative epochs), `time_parse_rfc3339`
+  accepts offsets, an ignored fractional second, and `t`/`z` case variants and
+  returns a `TimeParseResult` with the first error's one-based byte position,
+  and `time_now_millis` exposes the monotonic clock. `tests/std_time.pcy` and
+  `tests/native/stdtime.pcy` cover formatting, offsets, leap day, fractions,
+  failures, and the monotonic check; the fully Percy-written pipeline runs the
+  module (`TestPercyLoaderStandardTimeFullPipeline`, five modules). The standard
+  library now has twenty-three modules, and both seeds were regenerated for the
+  trust change.
+- Phase 10.108: compiler self-build performance. Profiling the native
+  self-build showed `check_scene` taking about 30.3s of a 32s build: every
+  label was checked by rescanning all instructions (quadratic), and every
+  instruction built its diagnostic position string and role concatenations
+  even when valid. `defined_labels` now marks labels in one pass, and the
+  scene-check helpers take the function and instruction index and build the
+  position only on failure, preserving every diagnostic byte. `buffer.pcy`
+  appenders also reserve capacity once and write directly instead of checking
+  per byte. The native self-build fell from ~32s to ~2.5s (~13x), compiled
+  program ELFs and all failure messages are byte-identical, the fixpoint holds,
+  and both seeds were regenerated.
+- Phase 10.109: the unit-error corpus. `tests/unit-errors/` holds four checked-in
+  rejection programs (no entry point, entry point with a parameter, entry point
+  with a return value, and an imported entry point that does not count), with
+  the driver's `error Generate input.txt ...` line as their expectation.
+  `tools/update_unit_error_expectations.sh` regenerates them from the native
+  seed; `TestUnitErrorCorpusMatchesReference` renders the same rejection with
+  the Go generator; and `tools/verify.sh` runs the group through
+  `selfhost/unit.pcy` with no Go. It is the last remaining Go-only unit
+  differential behavior; the whole-unit success corpus was ported earlier.
+- Phase 10.110: the codegen directive corpus and literal-pool ordering.
+  `tests/codegen-directives/` holds `names.txt`, `types.txt`, and `escape.txt`
+  with checked-in expectations; the name and C-type lines come from the
+  reference-verified case tables and the escape lines are recomputed with the
+  reference generator. `tools/update_codegen_directive_expectations.sh`
+  regenerates them from the native seed, `TestCodegenDirectiveCorpusMatchesReference`
+  keeps the Go cross-check, and `tools/verify.sh` runs the files through
+  `selfhost/codegen.pcy` with no Go. `tests/functions/pool.pcy` adds a
+  literal-pool ordering case (`second`, `first`, `third`) to the six-case
+  function-body corpus.
+- Phase 10.111: the loader-environment corpus. `tests/loader-env/` holds four
+  checked-in discovery cases (explicit `PERCY_STD_ROOT`, a per-user
+  `HOME/.local/lib/percy/std` installation, a non-directory root, and a missing
+  root), each with an `env` file using `%ROOT%` for its copied case directory.
+  `tools/update_loader_env_expectations.sh` regenerates the expectations from
+  the native seed; `TestLoaderEnvironmentCorpusMatchesReference` loads the same
+  copies with the Go reference loader; and `tools/verify.sh` runs them through
+  `selfhost/load.pcy` with no Go. The cases are copied outside the repository so
+  the nearest-`std` ancestor cannot mask the environment path.
+- Phase 10.112: output-accumulation directives. `tests/codegen-directives/output.txt`
+  and `output.expected` pin `output <capacity> <lines>` and `fragments <capacity>`
+  behavior: empty, exact-capacity, overflow, partial-line, and unterminated-tail
+  cases. The existing generator regenerates them, the Go cross-check rebuilds
+  the directives and expected text from `codegenOutputCases`, and
+  `tools/verify.sh` runs them with the other directive files (now four).
+- Phase 10.113: `std/math.pcy`. `math_abs`, `math_min`, `math_max`, `math_gcd`,
+  `math_lcm`, `math_pow`, and `math_isqrt` cover integer arithmetic edges
+  (most-negative abs, zero gcd/lcm, negative exponents, large square roots),
+  and `math_parse_int`/`math_parse_int_or` parse the full signed 64-bit range
+  with one-based byte positions and deterministic messages for empty, signed,
+  non-digit, and overflowing input. `tests/std_math.pcy` and
+  `tests/native/stdmath.pcy` cover every helper and failure path; the fully
+  Percy-written pipeline runs the module
+  (`TestPercyLoaderStandardMathFullPipeline`, two modules). The standard library
+  now has twenty-four modules, and the Go-free verifier picks up the fixture and
+  corpus program automatically.
+- Phase 10.114: `std/text.pcy`. `text_pad_left`, `text_pad_right`, and
+  `text_pad_center` provide fixed-width space padding; `text_wrap` wraps each
+  explicit line at spaces/tabs, hard-breaks long words, preserves blank lines,
+  and passes text through for non-positive widths; `text_equal_ignore_case`
+  folds ASCII letters through `std/string` and compares bytes. `tests/std_text.pcy`
+  and `tests/native/stdtext.pcy` cover padding edges, word/hard-word wrapping,
+  blank lines, separator collapsing, zero width, and ASCII/non-ASCII case pairs;
+  the fully Percy-written pipeline runs the module
+  (`TestPercyLoaderStandardTextFullPipeline`, three modules). The standard
+  library now has twenty-five modules, and the Go-free verifier picks up the
+  fixture and corpus program automatically.
+- Phase 10.115: `std/rand.pcy`. A deterministic SplitMix64 generator
+  (`rand_seed`, `rand_next`) with rejection-sampled `rand_below` and
+  `rand_between`, `rand_bool`, and a Fisher-Yates `rand_shuffle_int` over a
+  fresh array, implemented over the language's defined 64-bit wraparound with
+  an explicit logical right shift. `TestStdRandMatchesSplitMix64` drives
+  `purr/rand_probe.pcy` through the C and native pipelines over fixed edge cases
+  and 60 generated seeds, bounds, and ranges and requires both to match an
+  independent Go SplitMix64 oracle byte for byte; `tests/std_rand.pcy` and
+  `tests/native/stdrand.pcy` cover seeding, repeatability, bounded and negative
+  ranges, coin flips, shuffles, and every failure path, and the fully
+  Percy-written pipeline runs the module
+  (`TestPercyLoaderStandardRandFullPipeline`, four modules). The standard
+  library now has twenty-six modules, and the Go-free verifier picks up the
+  fixture and corpus program automatically.
+- Phase 10.116: `std/format.pcy`. `format_decimal` renders signed base ten with
+  sign-aware zero padding, and `format_hex`/`format_binary` render the 64-bit
+  two's-complement bit pattern in lowercase with no leading zeros (so -1 is
+  `ffffffffffffffff`); `format_parse_base` decodes bases 2 through 36 with both
+  letter cases, the full signed range, and a `FormatParseResult` carrying
+  one-based positions for unsupported bases, empty text, bare signs, invalid
+  digits, overflow, and underflow. `tests/std_format.pcy` and
+  `tests/native/stdformat.pcy` cover the renderings and failure paths; the fully
+  Percy-written pipeline runs the module
+  (`TestPercyLoaderStandardFormatFullPipeline`, three modules), and
+  `TestStdFormatMatchesGo` checks every rendering against `strconv` and every
+  decode against `math/big` through the C and native pipelines
+  (`purr/format_probe.pcy`, 207 value and 67 parse cases). The standard library
+  now has twenty-seven modules, and the Go-free verifier picks up the fixture
+  and corpus program automatically.
+- Phase 10.117: `std/set.pcy`. String sets are a `map[string]bool`, so
+  add/remove/contains/size reuse the hash index; `set_values` is unspecified
+  order and `set_sorted_values` sorts through `std/sort`, while union,
+  intersection, difference, and copy return fresh maps that never alias their
+  inputs, and `set_is_subset`/`set_equal` compare members structurally.
+  `tests/std_set.pcy` and `tests/native/stdset.pcy` cover empty sets, duplicate
+  adds, removals, every algebra operation, input and copy independence, subset
+  and equality edges; the fully Percy-written pipeline runs the module
+  (`TestPercyLoaderStandardSetFullPipeline`, three modules). The standard
+  library now has twenty-eight modules, and the Go-free verifier picks up the
+  fixture and corpus program automatically.
+- Phase 10.118: the arity diagnostic's related span. `function_declaration_position`
+  reads a user function's recorded declaration position from its module, and a
+  call with the wrong argument count now renders a second excerpt under the
+  declaration with a `function "<name>" is declared here` note. Built-in arity
+  errors keep the single span because they have no user declaration.
+  `TestPurrPcyDiagnostics` covers the new excerpt and note through both
+  toolchain builds; checker and semantic corpora are unchanged because their
+  renderings carry only the position header. Both seeds were regenerated.
 
 **Focus (2026-12-04): offline core first.** Work from here on prioritizes the
 language, compiler, `purr` toolchain, and standard library as they work on one
@@ -426,9 +837,11 @@ chunked responses are decoded but chunked request bodies and streaming are not;
 DNS is A-record-only; seed updates are HTTP or local, with no hosted index or
 HTTPS; package transport is HTTP or local with a bearer token, no registry
 server, and no publication beyond one bundle upload; the standard library has
-twelve modules (`std/string`, `std/test`, `std/sha256`, `std/crypto`,
+twenty-eight modules (`std/string`, `std/test`, `std/sha256`, `std/crypto`,
 `std/bigint`, `std/ec`, `std/x509`, `std/array`, `std/io`, `std/map`,
-`std/net`, `std/http`);
+`std/path`, `std/sort`, `std/fs`, `std/os`, `std/platform`, `std/bytes`,
+`std/encoding`, `std/csv`, `std/json`, `std/clock`, `std/time`, `std/math`,
+`std/text`, `std/rand`, `std/format`, `std/set`, `std/net`, `std/http`);
 `std/x509` verifies
 RSA PKCS#1/PSS and ECDSA P-256 SHA-256 but not SHA-384/512, chains, validity
 windows, or key usage yet; the AEAD is pure Percy and currently a few megabytes
@@ -440,13 +853,23 @@ no `.pcy`-only filter for directly named files; `purr doc` writes Markdown
 without links outside its index, HTML, or per-member pages; `purr test`
 selects with substrings, `*`/`?` globs, and `!` exclusions but has no regular
 expressions, timeouts, or parallel runs; `purr` diagnostics add spans,
-candidate-name replacement text, and one related span for duplicates, but no
-automated edits, multi-note chains, or suggestions for every error kind; the
+candidate-name replacement text, and related spans for duplicates and
+argument-count mismatches, but no automated edits, multi-note chains, or
+suggestions for every error kind; the
 native map uses a hash index with tombstones and does not shrink; the selector
 still uses stack slots plus one cached register, with no full register
-allocation, inlining, or bounds-check elimination; Go still builds stage 1 for
-the reference/test pipeline; library object builds are an approved deferred
-error; the Go CLI does not dispatch `new`, `test`, `fmt`, `doc`, `lock`,
+allocation, inlining, or bounds-check elimination; the Go pipeline remains the
+reference oracle and test runner, but the shipped toolchain's install, fixture,
+corpus, CLI, and fixpoint verification run from the native seed with no Go or C;
+only Linux x86-64 is a supported target today, because the selector encodings
+and most runtime syscall numbers are still x86-64-specific even though the ELF
+metadata, the runtime's file/process/polling syscall numbers, and the
+std-visible network/clock constants now sit behind platform modules, and the
+selector is a dispatcher over the x86-64 architecture module that owns frame
+layout, lowering, and encoders; only the AArch64 module is missing, and the C
+seed builds the compiler on another host without changing the target (see
+`PLATFORMS.md`);
+library object builds are an approved deferred error; the Go CLI does not dispatch `new`, `test`, `fmt`, `doc`, `lock`,
 `install`, `fetch`, `self`, `publish`, or network operations.
 
 ---
@@ -473,6 +896,30 @@ error; the Go CLI does not dispatch `new`, `test`, `fmt`, `doc`, `lock`,
    output name `purr`.
 6. Never claim a feature is implemented without verifying it. Run the relevant
    tests or commands and report what actually happened.
+
+`sh tools/verify.sh` is the Go-free and C-free verification of the shipped
+toolchain: it installs from the native seed, checks every fixture,
+`tests/modules`, and native corpus program against its expected output, status,
+and stderr, exercises the `help`, `new`, `run`, `test`, `doc`, and `fmt`
+commands against checked-in outputs, and confirms the native self-build
+fixpoint. `TestGoFreeVerificationInCleanCopy` runs it from a clean copy with no
+Go or C compiler, and `TestNativeSeedReleaseFlow` covers install, scaffolding,
+project run and test, and a reproducible self rebuild. Regenerate corpus
+expectations with `sh tools/update_native_expectations.sh` and parser cases
+with `sh tools/update_parser_expectations.sh`, checker cases with
+`sh tools/update_checker_expectations.sh`, model and declaration cases with
+`sh tools/update_model_expectations.sh`, loader trees with
+`sh tools/update_loader_expectations.sh`, loader environment cases with
+`sh tools/update_loader_env_expectations.sh`, codegen units with
+`sh tools/update_codegen_expectations.sh`, unit rejections with
+`sh tools/update_unit_error_expectations.sh`, codegen directives with
+`sh tools/update_codegen_directive_expectations.sh`, function bodies with
+`sh tools/update_function_expectations.sh`, expression cases with
+`sh tools/update_expression_expectations.sh`, and native diagnostics with
+`sh tools/update_native_bad_expectations.sh` when the compiler changes, and
+review the diff before committing. `tools/ci.sh` runs the Go-free gate and then the Go reference
+gates; `.github/workflows/verify.yml` runs the same two jobs in CI. Run the
+verifier when changing the compiler, fixtures, seeds, or the installer.
 
 Verification runs in tiers, so correctness claims stay tied to what a run
 actually covered: the required baseline above is the full suite under the
@@ -774,34 +1221,48 @@ native backend and a standard library remain unauthorized.
 
 ### Bootstrap seed
 
-`bootstrap/purr_seed.c` is the generated C for `purr.pcy`, and
-`bootstrap/seed.toml` is its versioned index entry with the SHA-256 digest. The
-seed is a bootstrap artifact only: it exists so a checkout can build the native
-toolchain with a C compiler and Boehm GC but without Go. It is generated by the
-Percy-written compiler and must be byte-identical to the Go reference's
-generated C. The drift test `TestBootstrapSeedMatchesSource` fails when it is
-stale, and `TestBootstrapSeedManifest` checks the digest.
+Two seeds are checked in. The native seed lives in the per-platform matrix at
+`bootstrap/seeds/<os>_<arch>/purr_seed`; `bootstrap/seeds/linux_amd64/seed.toml`
+records its platform and SHA-256. `tools/install.sh` derives the directory from
+`uname` (with `PERCY_NATIVE_SEED_DIR` as an override) and runs the verified seed
+directly, so the first build needs neither Go nor a C compiler on Linux x86-64.
+Only `linux_amd64` is populated today, and only Linux x86-64 is a supported
+target: the selector encodings and runtime syscalls are still x86-64-specific,
+and the C seed builds the compiler on another host without changing the target
+(see `PLATFORMS.md`). The ELF is produced by `purr self build` (or the native probe's
+`lower` mode) and is deterministic; `TestNativeBootstrapSeedMatchesSource`
+regenerates it and fails on drift, `TestNativeBootstrapSeedManifest` checks the
+digest, and `TestInstallerUsesNativeSeedWithoutGoOrC` installs with a PATH that
+contains no Go and no C compiler.
 
-Regenerate it from the repository root after changing the compiler, `purr/`, or
-any module the toolchain imports:
+`bootstrap/purr_seed.c` remains the portable fallback: the generated C for
+`purr.pcy`, byte-identical to the Go reference's generated C, indexed by
+`bootstrap/seed.toml`. It needs a C compiler and Boehm GC for that one step.
+`tools/build_seed.sh` compiles it; `TestBootstrapSeedMatchesSource` fails when
+it is stale, and `TestBootstrapSeedManifest` checks the digest.
+
+Regenerate both from the repository root after changing the compiler, `purr/`,
+or any module the toolchain imports:
 
 ```sh
 /tmp/purr-bootstrap build selfhost/driver.pcy -o /tmp/driver-c
 /tmp/driver-c "$PWD/purr.pcy" > bootstrap/purr_seed.c
 hash=$(sha256sum bootstrap/purr_seed.c | cut -d' ' -f1)
 printf 'seed_version=1\nfile=purr_seed.c\nsha256=%s\n' "$hash" > bootstrap/seed.toml
+
+sh tools/update_native_seed.sh
 ```
 
-`purr self update --index <dir>` verifies a local seed index with the pure-Percy
-`std/sha256.pcy` and writes the artifact and manifest into `bootstrap/`.
-`file://` is accepted; network URLs report that transport is not implemented.
-`tools/build_seed.sh` compiles the seed with `CC` and
-`runtime/csrc/percy_runtime.c`; `tools/update_seed.sh` is the shell verifier used
-by the installer, and `PERCY_SEED_INDEX` makes `tools/install.sh` update the
-seed before bootstrapping. `TestPurrPcySelfUpdate`,
-`TestUpdateSeedScript`, `TestBootstrapSeedBuildsToolchain`, and
-`TestInstallerFallsBackToSeed` cover the path. The seed does not make user
-programs depend on C.
+`purr self update --index <dir>` verifies a local C seed index with the
+pure-Percy `std/sha256.pcy` and writes the artifact and manifest into
+`bootstrap/`. `file://` and `http://` are accepted; `https://` reports that TLS
+is not implemented. `tools/update_seed.sh` is the shell verifier used by the
+installer, and `PERCY_SEED_INDEX` makes `tools/install.sh` update the local C
+seed before bootstrapping. Native seed updates are local regeneration only.
+`TestPurrPcySelfUpdate`, `TestUpdateSeedScript`,
+`TestBootstrapSeedBuildsToolchain`, and `TestInstallerFallsBackToSeed` cover the
+C path with `PERCY_NATIVE_SEED` forced to a missing file. Neither seed makes
+user programs depend on C.
 
 ### Generated runtime embedding
 
@@ -1130,7 +1591,7 @@ native `purr` (`TestNativeProbeToolchain`: help, direct run, `new`, and project
 run), and a natively built probe compiles the production toolchain. Phase 10.34
 added the production native build path: the checker's reserved
 `runtime/pcy/memory.pcy` and `runtime/pcy/io.pcy` helper paths, the
-`write_executable`/`write_bytes` syscall writers, native lowering for every
+`runtime_write_executable`/`runtime_write_bytes` syscall writers, native lowering for every
 runtime intrinsic, null-string normalization and the remaining string/map
 compound assignments, and `purr build --native` / `purr run --native`, which
 write a static ELF through the native backend with no C compiler
@@ -1295,9 +1756,59 @@ related-span diagnostics with candidate-name replacement text. Phase 10.80
 replaced the native map's linear lookup with an open-addressed hash index,
 cutting the 4,000-key lookup benchmark from 343/384 ms to 4/5 ms. Phase 10.81
 added selector peepholes that shrank the self-built compiler by 7.6% and a
-compiled benchmark binary by 10.8% without a measurable time regression.
-SHA-384/512, chain building, TLS, server sockets, and a hosted registry remain,
-and network work is frozen in favor of the offline core.
+compiled benchmark binary by 10.8% without a measurable time regression. Phase
+10.82 added `std/path.pcy` with lexical `path_is_absolute`, `path_clean`,
+`path_join`, `path_join_all`, `path_base`, `path_dir`, and `path_extension`
+helpers, a fixed both-pipeline fixture, a fully Percy-written loader run, and a
+randomized 400-case differential against Go's `path/filepath` through the C and
+native pipelines. Phase 10.83 added `std/sort.pcy` with stable in-place int and string
+merge sorts, fresh-copy `sorted_*` helpers, a fixed both-pipeline fixture, a
+fully Percy-written loader run, and a randomized 300-integer/300-string
+differential against Go's `sort` package through the C and native pipelines.
+Phase 10.84 added `std/fs.pcy` with sorted depth-first walks, a regular-file
+subset, recursive parent creation, and idempotent tree removal that never
+follows symbolic links, covered by a fixed both-pipeline fixture, a fully
+Percy-written loader run, and a randomized operating-system-walk differential
+through the C and native pipelines. Phase 10.85 then replaced `std/map`'s
+private key sort with `std/sort`, moved `purr fmt` and `purr doc` discovery
+onto `std/fs`, replaced doc's local directory creation with `std/fs`, prefixed
+the path and fs APIs, renamed the runtime writers to
+`runtime_write_executable`/`runtime_write_bytes`, and regenerated the bootstrap
+seed. Phase 10.86 added `std/os.pcy` with recoverable environment lookup,
+direct process launch and capture, status helpers, and temporary-directory
+creation, covered by a fixed both-pipeline fixture, a fully Percy-written
+loader run, and an operating-system differential through the C and native
+pipelines. Phase 10.87 checked in a native ELF bootstrap seed, had the
+installer verify it by SHA-256 and platform before use, kept the C seed as the
+portable fallback, and added drift and no-Go/no-C installer tests. Phase 10.88
+added `tools/verify.sh`, a Go-free and C-free verification mode that installs
+from the native seed, checks every fixture and `tests/modules` against its
+expected output, and confirms the native self-build fixpoint; a clean-copy test
+runs it with no Go or C compiler, and toolchain-only tests now start from the
+seed instead of building stage 1 with Go. Phase 10.89 extended the verifier to
+all 83 native corpus programs through checked-in stdout/status/stderr/args
+expectations and to the `help`, `new`, `run`, `test`, `doc`, and `fmt`
+commands, enforced the corpus expectations in the Go differential test, and
+added a seed-driven release-flow test (install, scaffold, run, test, and a
+byte-identical self rebuild). Phase 10.91 ported the first reference-only
+corpus: 27 checked-in parser cases with generated canonical AST/diagnostic
+expectations, run by the Go-free verifier through `selfhost/parse.pcy` and still
+cross-checked against the Go reference. Phase 10.92 did the same for the
+checker: 30 checked-in valid and diagnostic cases, including two-module
+visibility, run through `selfhost/check.pcy` by the Go-free verifier and
+cross-checked against the reference checker. Phase 10.93 did the same for the
+loader and codegen: 13 module trees with a `%LOADER%` path placeholder and 5
+whole C units, run by the Go-free verifier and cross-checked against the
+reference loader, checker, and generator. Phase 10.94 added 5 semantic-model
+renderings, 4 declaration-section renderings, and 7 native lowering diagnostics
+as checked-in expectations, each with its generator, Go cross-check where a
+reference exists, and a Go-free verifier group. Phase 10.95 added 5 function-body
+cases covering expression and call rendering, pool and bodies pinned byte for
+byte and cross-checked against the reference generator. Phase 10.96 checked in
+6 line-level expression cases (renderings and literal pool) and cross-checked
+them with `referenceExpressions`. SHA-384/512, chain building, TLS, server
+sockets, and a hosted registry remain, and network work is frozen in favor of
+the offline core.
 
 ## Roadmap
 
@@ -1352,8 +1863,10 @@ and network work is frozen in favor of the offline core.
 3. Rewrite the compiler in Percy and verify it through an actual bootstrap. This
    is independence from Go. **C-level fixpoint reached** (5.7): Go builds stage 1,
    stage 1 builds stage 2, stage 2 builds stage 3, and the C for `driver.pcy` is
-   byte-identical across Go and all stages. Full independence remains open because
-   Go still builds stage 1; a Go-free bootstrap artifact remains open work.
+   byte-identical across Go and all stages. The native seed now builds and
+   verifies the shipped toolchain without Go or C on Linux x86-64 (Phases 10.87
+   and 10.88); the Go pipeline remains the reference oracle and test runner until
+   it is retired.
 4. Explore an LLVM IR or native assembly/object-code backend, and eventually move
    the runtime off C as well. This is independence from C. **Authorized** (Phase
    10.0): the typed-IR/stack-first/direct-ELF design is approved and

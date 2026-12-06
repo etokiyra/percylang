@@ -1,0 +1,14 @@
+fn add(int left, int right) -> int {
+    return left + right;
+}
+
+fn factorial(int n) -> int {
+    if (n <= 1) {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+
+fn main() {
+    print(add(1, 2), factorial(5));
+}

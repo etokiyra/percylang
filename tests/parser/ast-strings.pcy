@@ -1,0 +1,4 @@
+fn main() {
+    string text = "line\n\ttab \"quote\" \\ slash";
+    print(text);
+}

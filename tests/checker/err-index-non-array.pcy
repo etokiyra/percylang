@@ -1,0 +1,4 @@
+fn main() {
+    int value = 1;
+    print(value[0]);
+}

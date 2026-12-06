@@ -1,0 +1,89 @@
+import "std/rand.pcy";
+
+fn show_int(string label, RandInt result) {
+    match (result) {
+        Ok(value) {
+            print(label, value);
+        }
+        Failed(message) {
+            print(label + " failed", message);
+        }
+    }
+}
+
+fn show_ints(string label, int[] values) {
+    string text = "";
+    int index = 0;
+    while (index < length(values)) {
+        if (index > 0) {
+            text += " ";
+        }
+        text += int_to_string(values[index]);
+        index++;
+    }
+    print(label, text);
+}
+
+fn main() {
+    RandState stream = rand_seed(12345);
+    int first = rand_next(stream);
+    int second = rand_next(stream);
+    int third = rand_next(stream);
+    int fourth = rand_next(stream);
+    int fifth = rand_next(stream);
+    print("next", first, second, third, fourth, fifth);
+
+    RandState repeat = rand_seed(12345);
+    int repeat_first = rand_next(repeat);
+    int repeat_second = rand_next(repeat);
+    int repeat_third = rand_next(repeat);
+    print("repeat", repeat_first, repeat_second, repeat_third);
+
+    RandState other = rand_seed(12346);
+    int other_first = rand_next(other);
+    print("different", other_first == first);
+
+    RandState bounded = rand_seed(7);
+    show_int("below 1000", rand_below(bounded, 1000));
+    show_int("below 1000", rand_below(bounded, 1000));
+    show_int("below 1", rand_below(bounded, 1));
+    show_int("below 2", rand_below(bounded, 2));
+
+    RandState ranged = rand_seed(9);
+    show_int("between -5 5", rand_between(ranged, -5, 5));
+    show_int("between -5 5", rand_between(ranged, -5, 5));
+    show_int("between int64", rand_between(ranged, -9223372036854775807, 9223372036854775806));
+
+    RandState flips = rand_seed(3);
+    bool coin_one = rand_bool(flips);
+    bool coin_two = rand_bool(flips);
+    bool coin_three = rand_bool(flips);
+    bool coin_four = rand_bool(flips);
+    bool coin_five = rand_bool(flips);
+    bool coin_six = rand_bool(flips);
+    bool coin_seven = rand_bool(flips);
+    bool coin_eight = rand_bool(flips);
+    print("bools", coin_one, coin_two, coin_three, coin_four, coin_five, coin_six, coin_seven, coin_eight);
+
+    RandState shuffler = rand_seed(2024);
+    int[] ordered = new int[] {
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+    };
+    int[] shuffled = rand_shuffle_int(ordered, shuffler);
+    show_ints("shuffle", shuffled);
+    show_ints("original", ordered);
+
+    show_int("below zero", rand_below(flips, 0));
+    show_int("below negative", rand_below(flips, -3));
+    show_int("empty range", rand_between(flips, 5, 4));
+    show_int("full range", rand_between(flips, -9223372036854775807 - 1, 9223372036854775807));
+}

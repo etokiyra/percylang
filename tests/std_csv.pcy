@@ -1,0 +1,70 @@
+import "std/bytes.pcy";
+import "std/csv.pcy";
+
+fn show_rows(string label, CsvResult result) {
+    match (result) {
+        Ok(rows) {
+            print(label, "rows", length(rows));
+            int index = 0;
+            while (index < length(rows)) {
+                string[] row = rows[index];
+                string line = "";
+                int field = 0;
+                while (field < length(row)) {
+                    line += "[" + row[field] + "]";
+                    field++;
+                }
+                print(line);
+                index++;
+            }
+        }
+        Failed(line, column, message) {
+            print(label + " failed", line, column, message);
+        }
+    }
+}
+
+fn main() {
+    string[][] rows = new string[][2];
+    string[] first = new string[2];
+    first[0] = "a";
+    first[1] = "b";
+    rows[0] = first;
+    string[] second = new string[2];
+    second[0] = "c";
+    second[1] = "";
+    rows[1] = second;
+    print("encode", bytes_hex(string_to_bytes(csv_encode(rows))));
+
+    string[] quoted = new string[4];
+    quoted[0] = "a,b";
+    quoted[1] = "a\"b";
+    quoted[2] = "a\nb";
+    quoted[3] = "plain";
+    print("quote", bytes_hex(string_to_bytes(csv_encode_row(quoted))));
+
+    show_rows("simple", csv_parse("a,b\nc,d\n"));
+    show_rows("quoted comma", csv_parse("\"a,b\",c\n"));
+    show_rows("quoted quote", csv_parse("\"a\"\"b\"\n"));
+    show_rows("quoted newline", csv_parse("\"a\nb\",c\n"));
+    byte[] crlf_bytes = new byte[] {
+        byte_from_int(97),
+        byte_from_int(44),
+        byte_from_int(98),
+        byte_from_int(13),
+        byte_from_int(10),
+        byte_from_int(99),
+        byte_from_int(44),
+        byte_from_int(100),
+        byte_from_int(13),
+        byte_from_int(10)
+    };
+    show_rows("crlf", csv_parse(bytes_to_string(crlf_bytes)));
+    show_rows("empty", csv_parse(""));
+    show_rows("blank line", csv_parse("\n"));
+    show_rows("trailing comma", csv_parse("a,\n"));
+
+    show_rows("unexpected quote", csv_parse("a\"b\n"));
+    show_rows("unterminated", csv_parse("\"abc"));
+    show_rows("after quote", csv_parse("\"a\"b\n"));
+}

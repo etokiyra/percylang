@@ -1,0 +1,184 @@
+// std/format.pcy - integer formatting and base decoding.
+//
+// This module is part of the standard library and is licensed MIT, because it
+// is compiled into user programs. Formatting is byte-oriented: `format_decimal`
+// renders a signed decimal with optional zero padding, while `format_hex` and
+// `format_binary` render the 64-bit two's-complement bit pattern in lowercase,
+// which is what hashes, masks, and bit flags need. `format_parse_base` decodes
+// text in any base from 2 to 36 and reports the first problem instead of
+// terminating the program.
+
+import "string.pcy";
+// FormatParseResult is the base-decoding result. Position is the one-based
+// byte index of the first problem.
+public union FormatParseResult {
+    Ok {
+        int value;
+    }
+    Failed {
+        int position;
+        string message;
+    }
+}
+
+fn format_digit_text(int digit) -> string {
+    return substring("0123456789abcdefghijklmnopqrstuvwxyz", digit, digit + 1);
+}
+
+fn format_zeros(int count) -> string {
+    string result = "";
+    int index = 0;
+    while (index < count) {
+        result += "0";
+        index++;
+    }
+    return result;
+}
+
+// format_decimal renders value in base ten. A positive width zero-pads the
+// result to at least that many bytes, counting the sign; a width no larger than
+// the natural text leaves it unchanged.
+public fn format_decimal(int value, int width) -> string {
+    string digits = "";
+    int magnitude = value;
+    if (magnitude == 0) {
+        digits = "0";
+    } else if (magnitude > 0) {
+        magnitude = -magnitude;
+    }
+    while (magnitude != 0) {
+        int digit = -(magnitude % 10);
+        digits = format_digit_text(digit) + digits;
+        magnitude = magnitude / 10;
+    }
+    string sign = "";
+    if (value < 0) {
+        sign = "-";
+    }
+    int total = length(sign) + length(digits);
+    if (width > total) {
+        return sign + format_zeros(width - total) + digits;
+    }
+    return sign + digits;
+}
+
+// format_hex renders the 64-bit two's-complement bit pattern in lowercase
+// hexadecimal with no leading zeros, so -1 is "ffffffffffffffff". A positive
+// width zero-pads on the left.
+public fn format_hex(int value, int width) -> string {
+    string digits = "";
+    int shift = 60;
+    bool started = false;
+    while (shift >= 0) {
+        int digit =(value >> shift) & 15;
+        if (digit != 0 || started || shift == 0) {
+            digits += format_digit_text(digit);
+            started = true;
+        }
+        shift -= 4;
+    }
+    if (width > length(digits)) {
+        return format_zeros(width - length(digits)) + digits;
+    }
+    return digits;
+}
+
+// format_binary renders the 64-bit two's-complement bit pattern in binary with
+// no leading zeros, so -1 is sixty-four ones. A positive width zero-pads on the
+// left.
+public fn format_binary(int value, int width) -> string {
+    string digits = "";
+    int shift = 63;
+    bool started = false;
+    while (shift >= 0) {
+        int digit =(value >> shift) & 1;
+        if (digit != 0 || started || shift == 0) {
+            digits += format_digit_text(digit);
+            started = true;
+        }
+        shift--;
+    }
+    if (width > length(digits)) {
+        return format_zeros(width - length(digits)) + digits;
+    }
+    return digits;
+}
+
+fn format_digit_value(int character) -> int {
+    if (character >= 48 && character <= 57) {
+        return character - 48;
+    }
+    if (character >= 97 && character <= 122) {
+        return character - 97 + 10;
+    }
+    if (character >= 65 && character <= 90) {
+        return character - 65 + 10;
+    }
+    return-1;
+}
+
+// format_parse_base decodes an optional sign followed by digits in base 2..36.
+// Both letter cases are accepted. The full signed 64-bit range parses;
+// whitespace, an unsupported base, an empty string, a bare sign, an invalid
+// digit, and a value outside the range are deterministic failures.
+public fn format_parse_base(string text, int base) -> FormatParseResult {
+    if (base < 2 || base > 36) {
+        return FormatParseResult.Failed {
+            position = 1,
+            message = "base " + int_to_string(base) + " is outside 2..36"
+        };
+    }
+    int size = length(text);
+    if (size == 0) {
+        return FormatParseResult.Failed {
+            position = 1,
+            message = "empty number"
+        };
+    }
+    bool negative = false;
+    int index = 0;
+    int first = text[0];
+    if (first == 43 || first == 45) {
+        negative = first == 45;
+        index = 1;
+        if (index >= size) {
+            return FormatParseResult.Failed {
+                position = 2,
+                message = "expected a digit after the sign"
+            };
+        }
+    }
+    int limit = -9223372036854775807 - 1;
+    int value = 0;
+    while (index < size) {
+        int digit = format_digit_value(text[index]);
+        if (digit < 0 || digit >= base) {
+            return FormatParseResult.Failed {
+                position = index + 1,
+                message = "invalid digit for base " + int_to_string(base)
+            };
+        }
+        if (value <(limit + digit) / base) {
+            return FormatParseResult.Failed {
+                position = index + 1,
+                message = "integer out of range"
+            };
+        }
+        value = value * base - digit;
+        index++;
+    }
+    if (!negative) {
+        if (value == limit) {
+            return FormatParseResult.Failed {
+                position = 1,
+                message = "integer out of range"
+            };
+        }
+        return FormatParseResult.Ok {
+            value = -value
+        };
+    }
+    return FormatParseResult.Ok {
+        value = value
+    };
+}

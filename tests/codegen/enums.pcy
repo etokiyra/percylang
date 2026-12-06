@@ -1,0 +1,20 @@
+enum Color {
+    Red,
+    Green,
+    Blue
+}
+
+fn main() {
+    Color color = Color.Green;
+    match (color) {
+        Red {
+            print("red");
+        }
+        Green {
+            print("green");
+        }
+        Blue {
+            print("blue");
+        }
+    }
+}

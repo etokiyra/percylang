@@ -1,0 +1,55 @@
+import "std/sort.pcy";
+import "std/string.pcy";
+// sort_probe is the driver for the Go test that compares std/sort.pcy with
+// Go's sort package. Mode "ints" reads one signed decimal per line; mode
+// "strings" reads one string per line, including empty lines.
+fn main() {
+    string[] arguments = argv();
+    if (length(arguments) != 3) {
+        eprint("usage: sort_probe <ints|strings> <cases-file>");
+        exit(1);
+    }
+    match (try_read_file(arguments[2])) {
+        Ok(text) {
+            string[] lines = split(text, "\n");
+            int count = length(lines);
+            if (count > 0 && lines[count - 1] == "") {
+                count--;
+            }
+            if (arguments[1] == "ints") {
+                int[] values = new int[count];
+                int index = 0;
+                while (index < count) {
+                    values[index] = string_to_int(lines[index]);
+                    index++;
+                }
+                sort_int(values);
+                index = 0;
+                while (index < count) {
+                    print(values[index]);
+                    index++;
+                }
+            } else if (arguments[1] == "strings") {
+                string[] values = new string[count];
+                int index = 0;
+                while (index < count) {
+                    values[index] = lines[index];
+                    index++;
+                }
+                sort_string(values);
+                index = 0;
+                while (index < count) {
+                    print("[" + values[index] + "]");
+                    index++;
+                }
+            } else {
+                eprint("unknown mode: " + arguments[1]);
+                exit(1);
+            }
+        }
+        Failed(message) {
+            eprint(message);
+            exit(1);
+        }
+    }
+}

@@ -1,0 +1,47 @@
+=== literal pool ===
+=== functions ===
+int64_t pcy_fn_classify(pcy_e_Color pcy_var_color) {
+    pcy_e_Color pcy_match_0 = pcy_var_color;
+    if (pcy_match_0 == pcy_ec_Color_Red) {
+        return 1;
+    } else if (pcy_match_0 == pcy_ec_Color_Green) {
+        return 2;
+    } else {
+        pcy_rt_fail("match on an invalid variant tag");
+    }
+}
+
+int64_t pcy_fn_pick(pcy_s_Value * pcy_var_value) {
+    pcy_s_Value * pcy_match_1 = pcy_var_value;
+    if (pcy_match_1 == NULL) { pcy_rt_fail("match on a null union reference"); }
+    if (pcy_match_1->pcy_tag == pcy_uc_Value_Number) {
+        int64_t pcy_var_number = pcy_match_1->pcy_v_Number_number;
+        (void)pcy_var_number;
+        return pcy_var_number;
+    } else if (pcy_match_1->pcy_tag == pcy_uc_Value_Empty) {
+        return 0;
+    } else {
+        pcy_rt_fail("match on an invalid variant tag");
+    }
+}
+
+void pcy_fn_main(void) {
+    int64_t pcy_var_n = 0;
+    while (pcy_var_n < 3) {
+        pcy_rt_i64_post_inc(&(pcy_var_n));
+    }
+    if (pcy_var_n == 3) {
+        pcy_rt_i64_add_assign(&(pcy_var_n), 1);
+    }
+    else {
+        pcy_rt_i64_sub_assign(&(pcy_var_n), 1);
+    }
+    for (int64_t pcy_var_i = 0; (pcy_var_i < 2); pcy_rt_i64_post_inc(&(pcy_var_i))) {
+        if (pcy_var_i == 1) {
+            continue;
+        }
+        pcy_rt_i64_add_assign(&(pcy_var_n), pcy_var_i);
+    }
+    (pcy_rt_print_int(pcy_fn_classify(pcy_ec_Color_Red)), pcy_rt_print_space(), pcy_rt_print_int(pcy_fn_pick(pcy_new_Value_Number(5))), pcy_rt_print_space(), pcy_rt_print_int(pcy_fn_pick(pcy_new_Value_Empty())), pcy_rt_print_space(), pcy_rt_print_int(pcy_var_n), pcy_rt_print_newline());
+}
+

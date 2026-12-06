@@ -1,0 +1,23 @@
+encode 612c620a632c0a
+quote 22612c62222c2261222262222c22610a62222c706c61696e
+simple rows 2
+[a][b]
+[c][d]
+quoted comma rows 1
+[a,b][c]
+quoted quote rows 1
+[a"b]
+quoted newline rows 1
+[a
+b][c]
+crlf rows 2
+[a][b]
+[c][d]
+empty rows 0
+blank line rows 1
+[]
+trailing comma rows 1
+[a][]
+unexpected quote failed 1 2 unexpected quote in an unquoted field
+unterminated failed 1 5 unterminated quoted field
+after quote failed 1 4 unexpected character after a quoted field

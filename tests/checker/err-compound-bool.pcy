@@ -1,0 +1,4 @@
+fn main() {
+    bool flag = true;
+    flag += false;
+}

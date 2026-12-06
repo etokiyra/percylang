@@ -1,0 +1,6 @@
+import "std/test.pcy";
+
+fn main() {
+    assert_equal_int(2 + 2, 4, "addition");
+    assert_equal_string("a" + "b", "ab", "concatenation");
+}

@@ -1,0 +1,46 @@
+program
+  fn 1 1 default main
+    ret-none
+    block 1 11
+      var 2 5 n
+        type-name 2 5 int
+        present
+          int 2 13 0
+      while 3 5
+        binary 3 12 3 14 <
+          ident 3 12 n
+          int 3 16 3
+        block 3 19
+          expr-stmt 4 9
+            unary 4 9 4 10 ++ postfix
+              ident 4 9 n
+      if 6 5
+        binary 6 9 6 11 ==
+          ident 6 9 n
+          int 6 14 3
+        block 6 17
+          expr-stmt 7 9
+            assign 7 9 7 11 +=
+              ident 7 9 n
+              int 7 14 1
+        present
+          block 8 12
+            expr-stmt 9 9
+              assign 9 9 9 11 -=
+                ident 9 9 n
+                int 9 14 1
+      for 11 5
+        present
+          var 11 10 i
+            type-name 11 10 int
+            present
+              int 11 18 0
+        present
+          binary 11 21 11 23 <
+            ident 11 21 i
+            int 11 25 2
+        present
+          unary 11 28 11 29 ++ postfix
+            ident 11 28 i
+        block 11 33
+          continue 12 9

@@ -564,7 +564,7 @@ fn main() {
     byte[] data = new byte[2];
     data[0] = byte_from_int(65);
     data[1] = byte_from_int(66);
-    int result = write_executable("out.bin", data);
+    int result = runtime_write_executable("out.bin", data);
     print("write", result);
     match (try_file_info("out.bin")) {
         Ok(is_file, is_directory, is_symlink, executable, size) { print(is_file, executable, size); }

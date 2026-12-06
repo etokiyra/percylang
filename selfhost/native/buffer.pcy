@@ -1,0 +1,143 @@
+// buffer.pcy - the mutable byte buffer the native backend assembles into.
+//
+// The buffer and its byte, hex, integer, and string appenders are shared by the
+// selector, the ELF writer, and the driver. They contain no architecture
+// encoding; x86_64.pcy and future targets build on them.
+//
+// This module is part of the Percy language runtime and is licensed MIT.
+
+// Bytes is a mutable growable raw byte buffer. Positions are simply indices:
+// a patch writes in place, so no recorded position ever moves.
+public struct Bytes {
+    byte[] data;
+    int count;
+    int capacity;
+}
+
+public fn new_bytes() -> Bytes {
+    return Bytes {
+        data = new byte[256],
+        count = 0,
+        capacity = 256
+    };
+}
+
+fn bytes_grow(Bytes list) {
+    int capacity = list.capacity * 2;
+    byte[] grown = new byte[capacity];
+    int index = 0;
+    while (index < list.count) {
+        grown[index] = list.data[index];
+        index++;
+    }
+    list.data = grown;
+    list.capacity = capacity;
+}
+
+// bytes_reserve grows the buffer until extra more bytes fit. Appenders that
+// know their size reserve once instead of checking capacity per byte.
+fn bytes_reserve(Bytes list, int extra) {
+    while (list.count + extra > list.capacity) {
+        bytes_grow(list);
+    }
+}
+
+// push_byte appends one byte, masking to its 8-bit pattern.
+public fn push_byte(Bytes list, int value) {
+    if (list.count == list.capacity) {
+        bytes_grow(list);
+    }
+    list.data[list.count] = byte_from_int(value & 255);
+    list.count++;
+}
+
+// push_hex appends the bytes a readable space-separated hex list spells, so
+// every encoder shows its encoding at its site.
+public fn push_hex(Bytes list, string spelling) {
+    int size = length(spelling);
+    bytes_reserve(list, size / 2 + 1);
+    int index = 0;
+    int high = -1;
+    while (index < size) {
+        int character = spelling[index];
+        int nibble = -1;
+        if (character >= 48 && character <= 57) {
+            nibble = character - 48;
+        } else if (character >= 97 && character <= 102) {
+            nibble = character - 87;
+        } else if (character >= 65 && character <= 70) {
+            nibble = character - 55;
+        }
+        if (nibble < 0) {
+            // Separators flush a pending high nibble.
+            if (high >= 0) {
+                list.data[list.count] = byte_from_int(high);
+                list.count++;
+                high = -1;
+            }
+        } else if (high < 0) {
+            high = nibble;
+        } else {
+            list.data[list.count] = byte_from_int(high * 16 + nibble);
+            list.count++;
+            high = -1;
+        }
+        index++;
+    }
+    if (high >= 0) {
+        list.data[list.count] = byte_from_int(high);
+        list.count++;
+    }
+}
+
+// push_int appends value as count little-endian bytes, reading bit patterns:
+// the mask takes the low byte and the arithmetic shift walks the rest, so
+// negative values produce their two's-complement byte pattern.
+public fn push_int(Bytes list, int value, int count) {
+    bytes_reserve(list, count);
+    int index = 0;
+    while (index < count) {
+        list.data[list.count] = byte_from_int(value & 255);
+        list.count++;
+        value = value >> 8;
+        index++;
+    }
+}
+
+// push_zeros appends count zero bytes.
+public fn push_zeros(Bytes list, int count) {
+    bytes_reserve(list, count);
+    int index = 0;
+    while (index < count) {
+        list.data[list.count] = byte_from_int(0);
+        list.count++;
+        index++;
+    }
+}
+
+// push_string appends a string's raw bytes, NUL bytes included; scene data
+// and payload bytes flow through the length-carrying string unchanged.
+public fn push_string(Bytes list, string value) {
+    byte[] raw = string_to_bytes(value);
+    int size = length(raw);
+    bytes_reserve(list, size);
+    int index = 0;
+    while (index < size) {
+        list.data[list.count] = raw[index];
+        list.count++;
+        index++;
+    }
+}
+
+// to_array copies the list's live bytes into an exactly sized array, ready
+// for the byte writer.
+public fn to_array(Bytes list) -> byte[] {
+    byte[] exact = new byte[list.count];
+    int index = 0;
+    while (index < list.count) {
+        exact[index] = list.data[index];
+        index++;
+    }
+    return exact;
+}
+

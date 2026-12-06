@@ -14,43 +14,25 @@
 // its title, and <output>/index.md links them all. A directory defaults its
 // output to <path>/docs.
 
+import "std/fs.pcy";
+import "std/path.pcy";
 import "std/string.pcy";
 import "../selfhost/lexer/lexer.pcy";
 import "../selfhost/parser/parser.pcy";
 
 public union DocResult {
-    Ok { string text; }
-    Failed { int line; int column; string message; }
+    Ok {
+        string text;
+    }
+    Failed {
+        int line;
+        int column;
+        string message;
+    }
 }
 
 fn doc_help_text() -> string {
-    return "Percy documentation\n" +
-        "\n" +
-        "Usage:\n" +
-        "  purr doc <file.pcy>\n" +
-        "  purr doc <path> [-o <output-dir>]\n" +
-        "\n" +
-        "One file with no -o prints Markdown for its public functions,\n" +
-        "structs, enums, and unions to standard output. A directory, or any\n" +
-        "target with -o, writes one Markdown file per .pcy module plus\n" +
-        "index.md; a directory defaults to <path>/docs. A run of // comments\n" +
-        "directly above a declaration becomes its description.\n" +
-        "\n" +
-        "Options:\n" +
-        "  -o, --output <dir>  Write project documentation into this directory\n" +
-        "  -h, --help          Show this help";
-}
-
-fn doc_basename(string path) -> string {
-    int slash = -1;
-    int index = 0;
-    while (index < length(path)) {
-        if (path[index] == 47) {
-            slash = index;
-        }
-        index++;
-    }
-    return substring(path, slash + 1, length(path));
+    return "Percy documentation\n" + "\n" + "Usage:\n" + "  purr doc <file.pcy>\n" + "  purr doc <path> [-o <output-dir>]\n" + "\n" + "One file with no -o prints Markdown for its public functions,\n" + "structs, enums, and unions to standard output. A directory, or any\n" + "target with -o, writes one Markdown file per .pcy module plus\n" + "index.md; a directory defaults to <path>/docs. A run of // comments\n" + "directly above a declaration becomes its description.\n" + "\n" + "Options:\n" + "  -o, --output <dir>  Write project documentation into this directory\n" + "  -h, --help          Show this help";
 }
 
 fn doc_type(TypeRef reference) -> string {
@@ -137,8 +119,7 @@ fn doc_entry(string name, string description, string signature) -> string {
     return entry;
 }
 
-fn doc_function_signature(Token name, Parameter[] parameters, int parameter_count,
-    OptionalType return_type) -> string {
+fn doc_function_signature(Token name, Parameter[] parameters, int parameter_count, OptionalType return_type) -> string {
     string signature = "public fn " + name.text + "(";
     int index = 0;
     while (index < parameter_count) {
@@ -196,8 +177,7 @@ fn doc_union_signature(Token name, VariantDecl[] variants, int variant_count) ->
     while (index < variant_count) {
         signature += "\n    " + variants[index].name.text;
         if (variants[index].field_count > 0) {
-            signature += " { " + doc_variant_fields(variants[index].fields,
-                variants[index].field_count) + " }";
+            signature += " { " + doc_variant_fields(variants[index].fields, variants[index].field_count) + " }";
         }
         index++;
     }
@@ -217,7 +197,11 @@ fn doc_strip_trailing_newlines(string text) -> string {
 fn doc_generate(string source, string title) -> DocResult {
     match (lex(source)) {
         Failure(line, column, message) {
-            return DocResult.Failed { line = line, column = column, message = message };
+            return DocResult.Failed {
+                line = line,
+                column = column,
+                message = message
+            };
         }
         Success(tokens, token_count) {
             match (parse(tokens, token_count)) {
@@ -247,38 +231,29 @@ fn doc_generate(string source, string title) -> DocResult {
                             }
                             Function(at, visibility, name, parameters, parameter_count, return_type, body) {
                                 if (doc_is_public(visibility)) {
-                                    string description = doc_comment_text(
-                                        doc_comment_lines(lines, at.line));
-                                    functions += doc_entry(name.text, description,
-                                        doc_function_signature(name, parameters,
-                                            parameter_count, return_type));
+                                    string description = doc_comment_text(doc_comment_lines(lines, at.line));
+                                    functions += doc_entry(name.text, description, doc_function_signature(name, parameters, parameter_count, return_type));
                                     function_count++;
                                 }
                             }
                             Struct(at, visibility, name, fields, field_count) {
                                 if (doc_is_public(visibility)) {
-                                    string description = doc_comment_text(
-                                        doc_comment_lines(lines, at.line));
-                                    structs += doc_entry(name.text, description,
-                                        doc_struct_signature(name, fields, field_count));
+                                    string description = doc_comment_text(doc_comment_lines(lines, at.line));
+                                    structs += doc_entry(name.text, description, doc_struct_signature(name, fields, field_count));
                                     struct_count++;
                                 }
                             }
                             Enum(at, visibility, name, cases, case_count) {
                                 if (doc_is_public(visibility)) {
-                                    string description = doc_comment_text(
-                                        doc_comment_lines(lines, at.line));
-                                    enums += doc_entry(name.text, description,
-                                        doc_enum_signature(name, cases, case_count));
+                                    string description = doc_comment_text(doc_comment_lines(lines, at.line));
+                                    enums += doc_entry(name.text, description, doc_enum_signature(name, cases, case_count));
                                     enum_count++;
                                 }
                             }
                             Union(at, visibility, name, variants, variant_count) {
                                 if (doc_is_public(visibility)) {
-                                    string description = doc_comment_text(
-                                        doc_comment_lines(lines, at.line));
-                                    unions += doc_entry(name.text, description,
-                                        doc_union_signature(name, variants, variant_count));
+                                    string description = doc_comment_text(doc_comment_lines(lines, at.line));
+                                    unions += doc_entry(name.text, description, doc_union_signature(name, variants, variant_count));
                                     union_count++;
                                 }
                             }
@@ -307,71 +282,45 @@ fn doc_generate(string source, string title) -> DocResult {
                     if (!any) {
                         output += "No public declarations.\n";
                     }
-                    return DocResult.Ok { text = doc_strip_trailing_newlines(output) };
+                    return DocResult.Ok {
+                        text = doc_strip_trailing_newlines(output)
+                    };
                 }
             }
         }
     }
 }
 
-fn doc_join(string root, string relative) -> string {
-    if (relative == "") {
-        return root;
-    }
-    if (length(root) > 0 && root[length(root) - 1] == 47) {
-        return root + relative;
-    }
-    return root + "/" + relative;
-}
-
-fn doc_parent(string path) -> string {
-    int slash = -1;
-    int index = 0;
-    while (index < length(path)) {
-        if (path[index] == 47) {
-            slash = index;
-        }
-        index++;
-    }
-    if (slash < 0) {
-        return "";
-    }
-    return substring(path, 0, slash);
-}
-
-// doc_ensure_directory creates one directory path, including missing parents.
+// doc_ensure_directory creates one directory path, including missing parents,
+// through std/fs and reports "" on success.
 fn doc_ensure_directory(string path) -> string {
-    if (path == "" || path == ".") {
-        return "";
-    }
-    match (try_file_info(path)) {
-        Ok(is_file, is_directory, is_symlink, executable, size) {
-            if (is_directory) {
-                return "";
-            }
-            return path + " is not a directory";
-        }
-        Failed(message) {
-            return message;
-        }
-        Missing {
-        }
-    }
-    string parent = doc_parent(path);
-    if (parent != "" && parent != path) {
-        string error = doc_ensure_directory(parent);
-        if (error != "") {
-            return error;
-        }
-    }
-    match (try_create_directory(path)) {
-        Ok {
+    match (fs_ensure_directory(path)) {
+        Ok(done) {
             return "";
         }
         Failed(message) {
             return message;
         }
     }
+}
+
+// doc_relative returns one walked module path relative to the project root.
+// fs_walk_files joins the cleaned root with every entry, so the cleaned root
+// plus one separator is the prefix to strip; a "." root already yields
+// root-relative paths.
+fn doc_relative(string root, string path) -> string {
+    string base = path_clean(root);
+    if (base == ".") {
+        return path;
+    }
+    if (base == "/") {
+        return substring(path, 1, length(path));
+    }
+    string prefix = base + "/";
+    if (starts_with(path, prefix)) {
+        return substring(path, length(prefix), length(path));
+    }
+    return path;
 }
 
 fn doc_markdown_name(string relative) -> string {
@@ -381,48 +330,9 @@ fn doc_markdown_name(string relative) -> string {
     return relative + ".md";
 }
 
-fn doc_walk(string root, string relative, string[] paths, string[] relatives) -> string {
-    string path = doc_join(root, relative);
-    match (try_list_directory(path)) {
-        Failed(message) {
-            return message;
-        }
-        Ok(names) {
-            int index = 0;
-            while (index < length(names)) {
-                string name = names[index];
-                string child_relative = name;
-                if (relative != "") {
-                    child_relative = relative + "/" + name;
-                }
-                string child_path = doc_join(root, child_relative);
-                match (try_file_info(child_path)) {
-                    Ok(is_file, is_directory, is_symlink, executable, size) {
-                        if (is_symlink) {
-                        } else if (is_directory) {
-                            string error = doc_walk(root, child_relative, paths, relatives);
-                            if (error != "") {
-                                return error;
-                            }
-                        } else if (is_file && ends_with(name, ".pcy")) {
-                            push(paths, child_path);
-                            push(relatives, child_relative);
-                        }
-                    }
-                    Missing {
-                    }
-                    Failed(message) {
-                        return message;
-                    }
-                }
-                index++;
-            }
-        }
-    }
-    return "";
-}
-
 // doc_collect_project fills the module paths and their display-relative names.
+// A directory contributes its regular .pcy files through std/fs's sorted
+// depth-first walk, which never follows symbolic links.
 fn doc_collect_project(string root, string[] paths, string[] relatives) -> string {
     match (try_file_info(root)) {
         Missing {
@@ -432,12 +342,30 @@ fn doc_collect_project(string root, string[] paths, string[] relatives) -> strin
             return message;
         }
         Ok(is_file, is_directory, is_symlink, executable, size) {
-            if (is_directory) {
-                return doc_walk(root, "", paths, relatives);
+            if (is_directory && !is_symlink) {
+                match (fs_walk_files(root)) {
+                    Failed(message) {
+                        return message;
+                    }
+                    Ok(names) {
+                        int index = 0;
+                        while (index < length(names)) {
+                            if (ends_with(names[index], ".pcy")) {
+                                push(paths, names[index]);
+                                push(relatives, doc_relative(root, names[index]));
+                            }
+                            index++;
+                        }
+                    }
+                }
+                return "";
             }
-            if (is_file) {
+            if (is_file && !is_symlink) {
                 push(paths, root);
-                push(relatives, doc_basename(root));
+                push(relatives, path_base(root));
+                return "";
+            }
+            if (is_symlink) {
                 return "";
             }
             return root + " is not a regular file or directory";
@@ -530,11 +458,10 @@ public fn run_doc_command() {
                 source = text;
             }
         }
-        match (doc_generate(source, doc_basename(input))) {
+        match (doc_generate(source, path_base(input))) {
             Failed(line, column, message) {
                 if (line > 0) {
-                    eprint("purr doc: " + input + ":" + int_to_string(line) + ":" +
-                        int_to_string(column) + ": " + message);
+                    eprint("purr doc: " + input + ":" + int_to_string(line) + ":" + int_to_string(column) + ": " + message);
                 } else {
                     eprint("purr doc: " + message);
                 }
@@ -549,7 +476,7 @@ public fn run_doc_command() {
 
     string destination = output;
     if (!have_output) {
-        destination = doc_join(input, "docs");
+        destination = path_join(input, "docs");
     }
 
     string[] paths = new string[0];
@@ -587,16 +514,15 @@ public fn run_doc_command() {
         match (doc_generate(source, relatives[index])) {
             Failed(line, column, message) {
                 if (line > 0) {
-                    eprint("purr doc: " + paths[index] + ":" + int_to_string(line) + ":" +
-                        int_to_string(column) + ": " + message);
+                    eprint("purr doc: " + paths[index] + ":" + int_to_string(line) + ":" + int_to_string(column) + ": " + message);
                 } else {
                     eprint("purr doc: " + message);
                 }
                 exit(1);
             }
             Ok(text) {
-                string target = doc_join(destination, markdown);
-                string parent_error = doc_ensure_directory(doc_parent(target));
+                string target = path_join(destination, markdown);
+                string parent_error = doc_ensure_directory(path_dir(target));
                 if (parent_error != "") {
                     eprint("purr doc: " + parent_error);
                     exit(1);
@@ -620,7 +546,7 @@ public fn run_doc_command() {
         eprint("purr doc: " + error);
         exit(1);
     }
-    match (try_write_file(doc_join(destination, "index.md"), index_text)) {
+    match (try_write_file(path_join(destination, "index.md"), index_text)) {
         Ok {
         }
         Failed(message) {

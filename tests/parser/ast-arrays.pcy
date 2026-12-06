@@ -1,0 +1,6 @@
+fn main() {
+    int[] values = new int[3];
+    values[0] = 1;
+    int[] copy = values[0..2];
+    int[] literal = new int[] { 1, 2, 3 };
+}

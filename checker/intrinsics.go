@@ -82,10 +82,14 @@ func isReservedRuntimeModulePath(module *moduleInfo) bool {
 		strings.HasSuffix(path, "/runtime/pcy/io.pcy") {
 		return true
 	}
-	// The standard networking module is trusted library code and uses the raw
-	// syscall surface to implement sockets. Only a module loaded from the
-	// discovered standard-library root carries TrustedIntrinsics.
-	return module.trustedIntrinsics && strings.HasSuffix(path, "/std/net.pcy")
+	// The standard networking and clock modules are trusted library code and use
+	// the raw syscall surface to implement sockets and the monotonic clock. Only
+	// a module loaded from the discovered standard-library root carries
+	// TrustedIntrinsics.
+	if !module.trustedIntrinsics {
+		return false
+	}
+	return strings.HasSuffix(path, "/std/net.pcy") || strings.HasSuffix(path, "/std/clock.pcy")
 }
 
 // lookupRuntimeIntrinsic resolves an intrinsic only in a reserved runtime

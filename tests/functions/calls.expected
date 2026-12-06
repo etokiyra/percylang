@@ -1,0 +1,16 @@
+=== literal pool ===
+=== functions ===
+int64_t pcy_fn_twice(int64_t pcy_var_value) {
+    return pcy_rt_i64_mul(pcy_var_value, 2);
+}
+
+int64_t pcy_fn_add(int64_t pcy_var_left, int64_t pcy_var_right) {
+    return pcy_rt_i64_add(pcy_var_left, pcy_var_right);
+}
+
+void pcy_fn_main(void) {
+    int64_t pcy_var_a = pcy_fn_twice(2);
+    int64_t pcy_var_b = pcy_fn_add(pcy_fn_twice(1), pcy_fn_add(2, 3));
+    (pcy_rt_print_int(pcy_var_a), pcy_rt_print_space(), pcy_rt_print_int(pcy_var_b), pcy_rt_print_space(), pcy_rt_print_int(pcy_fn_twice(pcy_fn_add(pcy_var_a, pcy_var_b))), pcy_rt_print_newline());
+}
+

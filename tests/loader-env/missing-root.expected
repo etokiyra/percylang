@@ -1,0 +1,1 @@
+error %ROOT%/main.pcy:1:1: cannot resolve standard library import "std/probe.pcy": standard library root %ROOT%/missing is not a directory

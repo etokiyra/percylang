@@ -1,0 +1,16 @@
+union Value {
+    Number { int number; }
+    Text { string text; }
+}
+
+fn main() {
+    Value v = Value.Text { text = "x" };
+    match (v) {
+        Number(number) {
+            print(number);
+        }
+        Text(text) {
+            print(text);
+        }
+    }
+}

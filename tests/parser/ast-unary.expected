@@ -1,0 +1,29 @@
+program
+  fn 1 1 default main
+    ret-none
+    block 1 11
+      var 2 5 n
+        type-name 2 5 int
+        present
+          int 2 13 1
+      var 3 5 m
+        type-name 3 5 int
+        present
+          unary 3 13 3 13 - prefix
+            ident 3 14 n
+      var 4 5 bits
+        type-name 4 5 int
+        present
+          unary 4 16 4 16 ~ prefix
+            ident 4 17 n
+      var 5 5 flag
+        type-name 5 5 bool
+        present
+          unary 5 17 5 17 ! prefix
+            bool 5 18 true
+      expr-stmt 6 5
+        unary 6 5 6 6 ++ postfix
+          ident 6 5 n
+      expr-stmt 7 5
+        unary 7 5 7 6 -- postfix
+          ident 7 5 m
