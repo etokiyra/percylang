@@ -1140,44 +1140,52 @@ fn embedded_runtime_source_chunk_13() -> string {
         "n true;\n}\n\nconst pcy_string *pcy_rt_read_file(const pcy_string *path) {\n    cons" +
         "t pcy_string *checked = pcy_rt_string_value(path);\n\n    FILE *file = fopen(checked" +
         "->data, \"rb\");\n    if (file == NULL) {\n        int error = errno;\n        pcy_r" +
-        "t_fail_path(\"read_file: cannot open\", checked, error);\n    }\n\n    if (fseek(fil" +
-        "e, 0, SEEK_END) != 0) {\n        int error = errno;\n        fclose(file);\n        " +
-        "pcy_rt_fail_path(\"read_file: cannot determine the size of\", checked, error);\n    " +
-        "}\n\n    long length = ftell(file);\n    if (length < 0) {\n        int error = errn" +
-        "o;\n        fclose(file);\n        pcy_rt_fail_path(\"read_file: cannot determine th" +
-        "e size of\", checked, error);\n    }\n    if ((unsigned long)length > PCY_RT_MAX_FIL" +
-        "E_SIZE) {\n        fclose(file);\n        pcy_rt_fail(\"read_file: file is larger th" +
-        "an the maximum supported size\");\n    }\n\n    if (fseek(file, 0, SEEK_SET) != 0) {" +
-        "\n        int error = errno;\n        fclose(file);\n        pcy_rt_fail_path(\"read" +
-        "_file: cannot rewind\", checked, error);\n    }\n\n    pcy_string *result = pcy_rt_s" +
-        "tring_allocate((int64_t)length);\n    size_t read = fread(pcy_rt_string_bytes(result" +
-        "), 1, (size_t)length, file);\n    if (ferror(file)) {\n    " +
+        "t_fail_path(\"read_file: cannot open\", checked, error);\n    }\n\n    /* fseek/ftel" +
+        "l behavior for a directory depends on the filesystem, so reject\n     * every non-re" +
+        "gular file explicitly and deterministically: a directory is\n     * EINVAL, and othe" +
+        "r non-regular files are ESPIPE. The native backend makes\n     * the same check agai" +
+        "nst fstat. */\n    struct stat information;\n    if (fstat(fileno(file), &informatio" +
+        "n) != 0) {\n        int error = errno;\n        fclose(file);\n        pcy_rt_fail_p" +
+        "ath(\"read_file: cannot determine the size of\", checked, error);\n    }\n    if (!S" +
+        "_ISREG(information.st_mode)) {\n        fclose(file);\n        pcy_rt_fail_path(\"re" +
+        "ad_file: cannot determine the size of\", checked,\n            S_ISDIR(information.s" +
+        "t_mode) ? EINVAL : ESPIPE);\n    }\n\n    if (fseek(file, 0, SEEK_END) != 0) {\n    " +
+        "    int error = errno;\n        fclose(file);\n        pcy_rt_fail_path(\"read_file:" +
+        " cannot determine the size of\", checked, error);\n" +
         "";
 }
 
 fn embedded_runtime_source_chunk_14() -> string {
-    return "    int error = errno;\n        fclose(file);\n        pcy_rt_fail_path(\"read_file:" +
-        " cannot read\", checked, error);\n    }\n\n    /* A file that shrank while it was be" +
-        "ing read yields the bytes actually read,\n     * so the stored length is adjusted to" +
-        " match the bytes present. */\n    result->length = (int64_t)read;\n    pcy_rt_string" +
-        "_bytes(result)[read] = '\\0';\n    fclose(file);\n    return result;\n}\n\nvoid pcy_" +
-        "rt_print_int(int64_t value) {\n    printf(\"%lld\", (long long)value);\n}\n\nvoid pc" +
-        "y_rt_print_float(double value) {\n    printf(\"%g\", value);\n}\n\nvoid pcy_rt_print" +
-        "_bool(bool value) {\n    fputs(value ? \"true\" : \"false\", stdout);\n}\n\nvoid pcy" +
-        "_rt_print_string(const pcy_string *value) {\n    const pcy_string *checked = pcy_rt_" +
-        "string_value(value);\n    if (checked->length > 0) {\n        fwrite(checked->data, " +
-        "1, (size_t)checked->length, stdout);\n    }\n}\n\nvoid pcy_rt_print_space(void) {\n " +
-        "   fputc(' ', stdout);\n}\n\nvoid pcy_rt_print_newline(void) {\n    fputc('\\n', std" +
-        "out);\n}\n\nvoid pcy_rt_eprint_int(int64_t value) {\n    fprintf(stderr, \"%lld\", (" +
-        "long long)value);\n}\n\nvoid pcy_rt_eprint_float(double value) {\n    fprintf(stderr" +
-        ", \"%g\", value);\n}\n\nvoid pcy_rt_eprint_bool(bool value) {\n    fputs(value ? \"t" +
-        "rue\" : \"false\", stderr);\n}\n\nvoid pcy_rt_eprint_string(const pcy_string *value)" +
-        " {\n    const pcy_string *checked = pcy_rt_string_value(value);\n    if (checked->le" +
-        "ngth > 0) {\n        fwrite(checked->data, 1, (size_t)checked->length, stderr);\n   " +
-        " }\n}\n\nvoid pcy_rt_eprint_space(void) {\n    fputc(' ', stderr);\n}\n\nvoid pcy_rt" +
-        "_eprint_newline(void) {\n    /* Keep output written by earlier print calls ahead of " +
-        "this diagnostic. */\n    fflush(stdout);\n    fputc('\\n', stderr);\n    pcy_rt_flus" +
-        "h_streams();\n}\n" +
+    return "    }\n\n    long length = ftell(file);\n    if (length < 0) {\n        int error = " +
+        "errno;\n        fclose(file);\n        pcy_rt_fail_path(\"read_file: cannot determin" +
+        "e the size of\", checked, error);\n    }\n    if ((unsigned long)length > PCY_RT_MAX" +
+        "_FILE_SIZE) {\n        fclose(file);\n        pcy_rt_fail(\"read_file: file is large" +
+        "r than the maximum supported size\");\n    }\n\n    if (fseek(file, 0, SEEK_SET) != " +
+        "0) {\n        int error = errno;\n        fclose(file);\n        pcy_rt_fail_path(\"" +
+        "read_file: cannot rewind\", checked, error);\n    }\n\n    pcy_string *result = pcy_" +
+        "rt_string_allocate((int64_t)length);\n    size_t read = fread(pcy_rt_string_bytes(re" +
+        "sult), 1, (size_t)length, file);\n    if (ferror(file)) {\n        int error = errno" +
+        ";\n        fclose(file);\n        pcy_rt_fail_path(\"read_file: cannot read\", check" +
+        "ed, error);\n    }\n\n    /* A file that shrank while it was being read yields the b" +
+        "ytes actually read,\n     * so the stored length is adjusted to match the bytes pres" +
+        "ent. */\n    result->length = (int64_t)read;\n    pcy_rt_string_bytes(result)[read] " +
+        "= '\\0';\n    fclose(file);\n    return result;\n}\n\nvoid pcy_rt_print_int(int64_t " +
+        "value) {\n    printf(\"%lld\", (long long)value);\n}\n\nvoid pcy_rt_print_float(doub" +
+        "le value) {\n    printf(\"%g\", value);\n}\n\nvoid pcy_rt_print_bool(bool value) {\n" +
+        "    fputs(value ? \"true\" : \"false\", stdout);\n}\n\nvoid pcy_rt_print_string(cons" +
+        "t pcy_string *value) {\n    const pcy_string *checked = pcy_rt_string_value(value);" +
+        "\n    if (checked->length > 0) {\n        fwrite(checked->data, 1, (size_t)checked->" +
+        "length, stdout);\n    }\n}\n\nvoid pcy_rt_print_space(void) {\n    fputc(' ', stdout" +
+        ");\n}\n\nvoid pcy_rt_print_newline(void) {\n    fputc('\\n', stdout);\n}\n\nvoid pcy" +
+        "_rt_eprint_int(int64_t value) {\n    fprintf(stderr, \"%lld\", (long long)value);\n}" +
+        "\n\nvoid pcy_rt_eprint_float(double value) {\n    fprintf(stderr, \"%g\", value);\n}" +
+        "\n\nvoid pcy_rt_eprint_bool(bool value) {\n    fputs(value ? \"true\" : \"false\", s" +
+        "tderr);\n}\n\nvoid pcy_rt_eprint_string(const pcy_string *value) {\n    const pcy_st" +
+        "ring *checked = pcy_rt_string_value(value);\n    if (checked->length > 0) {\n       " +
+        " fwrite(checked->data, 1, (size_t)checked->length, stderr);\n    }\n}\n\nvoid pcy_rt" +
+        "_eprint_space(void) {\n    fputc(' ', stderr);\n}\n\nvoid pcy_rt_eprint_newline(void" +
+        ") {\n    /* Keep output written by earlier print calls ahead of this diagnostic. */" +
+        "\n    fflush(stdout);\n    fputc('\\n', stderr);\n    pcy_rt_flush_streams();\n}\n" +
         "";
 }
 

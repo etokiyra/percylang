@@ -3058,9 +3058,9 @@ public fn add_read_file_shell(NativeScene scene, int alloc, int c_path, int errn
     push_instruction(h, Instruction.Label { label = 3 });
     int size = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.RawLoad64 { target = size, address = stat_data, offset = 48 });
-    // The C runtime sizes the file with fseek/ftell, which fails for a
-    // directory (EINVAL) and for other non-regular files (ESPIPE); mirror
-    // that before trusting the fstat size.
+    // The C runtime rejects non-regular files against fstat before sizing:
+    // a directory is EINVAL and every other non-regular file is ESPIPE.
+    // Mirror that here so both pipelines agree on every filesystem.
     int mode = new_temporary(h, NativeType.Int);
     push_instruction(h, Instruction.RawLoad64 { target = mode, address = stat_data, offset = 24 });
     int file_type = new_temporary(h, NativeType.Int);

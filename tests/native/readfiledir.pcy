@@ -1,0 +1,4 @@
+fn main() {
+    string text = read_file(".");
+    print(length(text));
+}

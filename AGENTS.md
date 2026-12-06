@@ -29,7 +29,8 @@ corpus, the Phase 10.110 codegen directive corpus, the Phase 10.111
 loader-environment corpus, the Phase 10.112 output-accumulation directives, the
 Phase 10.113 math module, the Phase 10.114 text module, the Phase 10.115
 rand module, the Phase 10.116 format module, the Phase 10.117 set module, and
-the Phase 10.118 arity diagnostic.
+the Phase 10.118 arity diagnostic, and the Phase 10.119 deterministic
+read_file directory diagnostic.
 
 **Green:** `go test ./... -count=1 -timeout 60m` passes in full
 (`percy/checker`, `percy/cmd/purr`, `percy/codegen`, `percy/lexer`,
@@ -486,7 +487,7 @@ the Phase 10.118 arity diagnostic.
   `<name>.stderr`, and `<name>.args`; `tools/update_native_expectations.sh`
   regenerates them from the native seed, and `TestNativeProbeLowerCorpus`
   compares the native run with both the C reference and the checked-in
-  expectation. `tools/verify.sh` runs all 93 corpus programs and compares
+  expectation. `tools/verify.sh` runs all 94 corpus programs and compares
   `help`, `new`+project `run`, `test`, `doc`, and `fmt` against checked-in
   outputs under `tests/cli/`. `TestNativeSeedReleaseFlow` installs from the seed
   in a clean copy with no Go or C compiler, scaffolds and runs a project, runs
@@ -798,6 +799,16 @@ the Phase 10.118 arity diagnostic.
   `TestPurrPcyDiagnostics` covers the new excerpt and note through both
   toolchain builds; checker and semantic corpora are unchanged because their
   renderings carry only the position header. Both seeds were regenerated.
+- Phase 10.119: the deterministic fatal `read_file` directory diagnostic.
+  GitHub Actions caught the C runtime sizing a directory with `fseek`/`ftell`,
+  which succeeds on the runner's filesystem with a length above the 256 MiB
+  limit, while the native backend rejected it as `Invalid argument`. Both
+  runtimes now `fstat` the descriptor first and reject every non-regular file:
+  a directory is `EINVAL` and any other non-regular file is `ESPIPE`, so the
+  message no longer depends on the filesystem. `tests/native/readfiledir.pcy`
+  pins the Go-free corpus behavior, the native/C comparison test requires the
+  exact message, and `TestNativeProbeReadFileFatal` keeps the other paths. This
+  is the first CI-only failure found after the checkpoint push.
 
 **Focus (2026-12-04): offline core first.** Work from here on prioritizes the
 language, compiler, `purr` toolchain, and standard library as they work on one

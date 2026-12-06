@@ -1623,6 +1623,22 @@ const pcy_string *pcy_rt_read_file(const pcy_string *path) {
         pcy_rt_fail_path("read_file: cannot open", checked, error);
     }
 
+    /* fseek/ftell behavior for a directory depends on the filesystem, so reject
+     * every non-regular file explicitly and deterministically: a directory is
+     * EINVAL, and other non-regular files are ESPIPE. The native backend makes
+     * the same check against fstat. */
+    struct stat information;
+    if (fstat(fileno(file), &information) != 0) {
+        int error = errno;
+        fclose(file);
+        pcy_rt_fail_path("read_file: cannot determine the size of", checked, error);
+    }
+    if (!S_ISREG(information.st_mode)) {
+        fclose(file);
+        pcy_rt_fail_path("read_file: cannot determine the size of", checked,
+            S_ISDIR(information.st_mode) ? EINVAL : ESPIPE);
+    }
+
     if (fseek(file, 0, SEEK_END) != 0) {
         int error = errno;
         fclose(file);

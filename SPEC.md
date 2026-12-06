@@ -3125,7 +3125,12 @@ loader prefix.
   a path that is not a seekable regular file, a file larger than the runtime's
   maximum read size (256 MiB), or a read error prints a message on standard
   error and exits with a nonzero status. `try_read_file` reports those file
-  failures as `Failed` instead, without terminating.
+  failures as `Failed` instead, without terminating. `read_file` rejects a
+  non-regular file before sizing it, so the message does not depend on the
+  filesystem's `fseek`/`ftell` behavior for directories: a directory reports
+  `read_file: cannot determine the size of '<path>': Invalid argument`, and any
+  other non-regular file reports `...: Illegal seek`. Both pipelines make the
+  same `fstat` type check.
 - `try_write_file(path, text) -> FileResult` creates or truncates the file and
   writes the string bytes with creation mode `0644` subject to the umask.
   `try_write_bytes(path, data) -> FileResult` does the same for a `byte[]`.

@@ -79,7 +79,7 @@ literal-pool ordering)
 13-tree loader corpus, the 4-case loader-environment corpus, the 5-unit
 codegen corpus, the 4-file codegen
 directive corpus (names, C types, escaping, output accumulation), the 4-case unit-error corpus, the
-7 native lowering diagnostics, and the 93-program native corpus, compares their output, status,
+7 native lowering diagnostics, and the 94-program native corpus, compares their output, status,
 and stderr with the checked-in expectations, exercises the `help`, `new`+`run`,
 `test`, `doc`, and `fmt` commands against checked-in outputs, and finally
 rebuilds `purr.pcy` twice to check that the compiler reproduces itself byte for

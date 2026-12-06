@@ -6621,6 +6621,13 @@ func TestNativeProbeReadFileFatal(t *testing.T) {
 					path, cRun.status, cRun.stdout, cRun.stderr,
 					nativeRun.status, nativeRun.stdout, nativeRun.stderr)
 			}
+			if path == "dir" {
+				want := "purr: read_file: cannot determine the size of 'dir': Invalid argument\n"
+				if cRun.stderr != want || nativeRun.stderr != want {
+					t.Fatalf("read_file dir must fail deterministically, C %q, native %q, want %q",
+						cRun.stderr, nativeRun.stderr, want)
+				}
+			}
 		})
 	}
 }
