@@ -35,6 +35,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          # The module has no external dependencies, so there is no go.sum to
+          # key a cache on; asking for one only produces a failed-restore note.
+          cache: false
       - name: Install Boehm GC
         run: |
           sudo apt-get update
